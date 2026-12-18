@@ -1,4 +1,43 @@
 /* ================= Tela 4: Transações ================= */
+const DIA_MS = 86400000;
+function diasEntre(a, b) { return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / DIA_MS); }
+function ddmm(d) { return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0"); }
+/* Resultado (entradas menos saídas) acumulado ao longo do período filtrado.
+   Até 31 dias mostra dia a dia; até 120 dias, por semana; depois por mês (ou por ano, se for muito longo). */
+function resultadoAcumulado(lista, periodo) {
+  if (!lista.length) return [];
+  const datas = lista.map((t) => new Date(t.data + "T00:00:00"));
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  let inicio;
+  if (periodo === "tudo") inicio = new Date(Math.min(...datas));
+  else { inicio = new Date(hoje); inicio.setDate(inicio.getDate() - Number(periodo)); }
+  const fim = new Date(Math.max(hoje.getTime(), ...datas.map((d) => d.getTime())));
+  const dias = diasEntre(inicio, fim);
+  const meses = (fim.getFullYear() - inicio.getFullYear()) * 12 + fim.getMonth() - inicio.getMonth();
+  const anosDiferentes = fim.getFullYear() !== inicio.getFullYear();
+  let baldes, indice;
+  if (dias <= 31) {
+    baldes = Array.from({ length: dias + 1 }, (_, i) => { const d = new Date(inicio); d.setDate(d.getDate() + i); return { rotulo: ddmm(d), titulo: formatDate(todayISOde(d)) }; });
+    indice = (d) => diasEntre(inicio, d);
+  } else if (dias <= 120) {
+    baldes = Array.from({ length: Math.floor(dias / 7) + 1 }, (_, i) => { const d = new Date(inicio); d.setDate(d.getDate() + i * 7); return { rotulo: ddmm(d), titulo: "Semana de " + ddmm(d) }; });
+    indice = (d) => Math.floor(diasEntre(inicio, d) / 7);
+  } else if (meses <= 36) {
+    baldes = Array.from({ length: meses + 1 }, (_, i) => { const d = new Date(inicio.getFullYear(), inicio.getMonth() + i, 1); return { rotulo: MESES_CURTOS[d.getMonth()] + (anosDiferentes ? "/" + String(d.getFullYear()).slice(2) : ""), titulo: nomeMes(d) }; });
+    indice = (d) => (d.getFullYear() - inicio.getFullYear()) * 12 + d.getMonth() - inicio.getMonth();
+  } else {
+    baldes = Array.from({ length: fim.getFullYear() - inicio.getFullYear() + 1 }, (_, i) => ({ rotulo: String(inicio.getFullYear() + i), titulo: String(inicio.getFullYear() + i) }));
+    indice = (d) => d.getFullYear() - inicio.getFullYear();
+  }
+  const somas = baldes.map(() => 0);
+  lista.forEach((t, k) => {
+    const i = indice(datas[k]);
+    if (i >= 0 && i < somas.length) somas[i] += t.tipo === "income" ? t.valor : -t.valor;
+  });
+  let acumulado = 0;
+  return baldes.map((b, i) => { acumulado += somas[i]; return { ...b, valor: Math.round(acumulado * 100) / 100 }; });
+}
+function todayISOde(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
 function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransacao, onUpdateTransacao, onDeleteTransacao }) {
   const [periodo, setPeriodo] = useState("30");
   const [fOrigem, setFOrigem] = useState("todas");
@@ -18,6 +57,13 @@ function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransa
       return true;
     }).sort((a, b) => b.data.localeCompare(a.data) || b.id - a.id);
   }, [transacoes, periodo, fOrigem, fTipo, fCategoria]);
+  const graficos = useMemo(() => {
+    const entradas = filtered.filter((t) => t.tipo === "income").reduce((s, t) => s + t.valor, 0);
+    const saidas = filtered.filter((t) => t.tipo === "expense").reduce((s, t) => s + t.valor, 0);
+    // mostra as categorias de saída; se o filtro só tem entradas, mostra as de entrada
+    const tipoCat = fTipo === "income" || (saidas === 0 && entradas > 0) ? "income" : "expense";
+    return { entradas, saidas, tipoCat, pontos: resultadoAcumulado(filtered, periodo), categorias: somarPorCategoria(filtered.filter((t) => t.tipo === tipoCat), cats) };
+  }, [filtered, periodo, fTipo, categorias]);
   return (
     <div className="flex flex-col gap-5">
       <div className="rounded-2xl border border-[#1E3D36] bg-[#12241F] p-4 flex flex-wrap items-center gap-2">
@@ -39,6 +85,15 @@ function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransa
         <button onClick={() => setModal("new")} className="ml-auto inline-flex items-center gap-2 rounded-xl bg-[#D4AF6A] text-[#0D1917] font-semibold text-sm px-4 py-2.5 hover:brightness-110 transition">
           <Icon name="plus" className="w-4 h-4" strokeWidth={2.2} /> Nova transação
         </button>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
+        <Painel titulo="Resultado acumulado" className="lg:col-span-3"
+                subtitulo={filtered.length ? "Entradas menos saídas no filtro: +" + formatMoney(graficos.entradas) + " / -" + formatMoney(graficos.saidas) : "Segue os filtros acima"}>
+          <GraficoLinha pontos={graficos.pontos} nomeSerie="Resultado acumulado" titulo="Resultado acumulado no período filtrado" vazio="Nenhuma transação com esses filtros." />
+        </Painel>
+        <Painel titulo={graficos.tipoCat === "income" ? "Entradas por categoria" : "Saídas por categoria"} subtitulo="Dentro dos filtros acima" className="lg:col-span-2">
+          <BarrasHorizontais itens={graficos.categorias} titulo="Valores por categoria no filtro" vazio="Nada para somar com esses filtros." />
+        </Painel>
       </div>
       <div className="rounded-2xl border border-[#1E3D36] bg-[#12241F] p-2 divide-y divide-[#1E3D36]/60 max-h-[560px] overflow-y-auto">
         {filtered.map((t) => {

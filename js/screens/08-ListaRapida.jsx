@@ -23,6 +23,11 @@ function ComprasRapidasScreen({ comprasRapidas, contas, cartoes, categorias, onA
   const [showFinalize, setShowFinalize] = useState(false);
   const total = comprasRapidas.filter((i) => i.marcado).reduce((s, i) => s + (Number(i.valorReal) || 0), 0);
   const anyMarcado = comprasRapidas.some((i) => i.marcado);
+  const comValor = comprasRapidas.filter((i) => Number.isFinite(Number(i.valorReal)) && Number(i.valorReal) > 0);
+  const itensValor = [...comValor].sort((a, b) => Number(b.valorReal) - Number(a.valorReal)).slice(0, 6)
+    .map((i) => ({ rotulo: i.nome + " ×" + i.quantidade, valor: Number(i.valorReal), cor: i.marcado ? COR_ENTRADA : COR_NEUTRA, detalhe: i.marcado ? "no carrinho" : undefined }));
+  const marcados = comprasRapidas.filter((i) => i.marcado).length;
+  const totalComValor = comValor.reduce((s, i) => s + Number(i.valorReal), 0);
   const add = () => { if (!nome.trim()) return; onAddQuick({ nome: nome.trim(), quantidade: Number(qtd) || 1 }); setNome(""); setQtd("1"); };
   return (
     <div className="flex flex-col gap-5">
@@ -30,6 +35,22 @@ function ComprasRapidasScreen({ comprasRapidas, contas, cartoes, categorias, onA
         <input value={nome} onChange={(e) => setNome(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Item (ex: Arroz)" className="flex-1 min-w-[140px] bg-[#0D1917] border border-[#1E3D36] rounded-lg px-3 py-2 text-sm outline-none" />
         <input type="number" min="1" value={qtd} onChange={(e) => setQtd(e.target.value)} className="w-20 bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2.5 py-2 text-sm tabular-nums outline-none" />
         <button onClick={add} className="rounded-lg p-2 bg-[#D4AF6A] text-[#0D1917] hover:brightness-110 transition"><Icon name="plus" className="w-4 h-4" strokeWidth={2.4} /></button>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Painel titulo="Andamento da lista" subtitulo="Itens já pegos (marcados)">
+          {comprasRapidas.length ? (
+            <ResumoAnel pct={(marcados / comprasRapidas.length) * 100} cor={COR_ENTRADA} centro={marcados + "/" + comprasRapidas.length} sub="no carrinho"
+              linhas={[
+                { nome: "Total marcado", valor: formatMoney(total), cor: COR_ENTRADA },
+                { nome: "Total com preço", valor: formatMoney(totalComValor) },
+                { nome: "Itens sem preço", valor: String(comprasRapidas.length - comValor.length) },
+                { nome: "Faltam pegar", valor: String(comprasRapidas.length - marcados) },
+              ]} />
+          ) : <SemDados texto="Adicione itens para acompanhar a lista." />}
+        </Painel>
+        <Painel titulo="Itens mais caros" subtitulo={comValor.length > 6 ? "Os 6 maiores preços digitados" : "Preços digitados na lista"}>
+          <BarrasHorizontais itens={itensValor} titulo="Itens mais caros da lista" vazio="Digite o preço dos itens para ver o gráfico." />
+        </Painel>
       </div>
       <div className="rounded-2xl border border-[#1E3D36] bg-[#12241F] divide-y divide-[#1E3D36]/60">
         {comprasRapidas.map((it) => (

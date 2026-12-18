@@ -20,9 +20,15 @@ function AccountModal({ initial, onClose, onSave }) {
     </ModalShell>
   );
 }
-function ContasScreen({ contas, onSaveConta, onDeleteConta }) {
+function ContasScreen({ contas, transacoes, onSaveConta, onDeleteConta }) {
   const [modal, setModal] = useState(null);
   const saldoGeral = contas.reduce((s, c) => s + c.saldo, 0);
+  // a fatia é calculada só sobre as contas com saldo positivo, para nunca passar de 100%
+  const somaPositivos = contas.reduce((s, c) => s + Math.max(0, c.saldo), 0);
+  const saldos = useMemo(() => [...contas].sort((a, b) => b.saldo - a.saldo)
+    .map((c) => ({ rotulo: c.nome, valor: c.saldo, cor: c.saldo < 0 ? COR_SAIDA : COR_OURO,
+                   detalhe: somaPositivos > 0 && c.saldo > 0 ? formatPct((c.saldo / somaPositivos) * 100) : undefined })), [contas, somaPositivos]);
+  const movimento = useMemo(() => fluxoMensal(transacoes, (t) => t.origemTipo === "conta"), [transacoes]);
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-center justify-between flex-wrap gap-3">
@@ -30,6 +36,14 @@ function ContasScreen({ contas, onSaveConta, onDeleteConta }) {
         <button onClick={() => setModal("new")} className="inline-flex items-center gap-2 rounded-xl bg-[#D4AF6A] text-[#0D1917] font-semibold text-sm px-4 py-2.5 hover:brightness-110 transition">
           <Icon name="plus" className="w-4 h-4" strokeWidth={2.2} /> Nova conta
         </button>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Painel titulo="Saldo por conta" subtitulo="Quanto cada conta tem hoje e a fatia de cada uma no saldo positivo">
+          <BarrasHorizontais itens={saldos} titulo="Saldo por conta" vazio="Cadastre uma conta para ver o gráfico." />
+        </Painel>
+        <Painel titulo="Movimento das contas" subtitulo="Entradas e saídas pagas com conta, últimos 6 meses">
+          <GraficoColunas grupos={movimento} series={SERIES_FLUXO} titulo="Movimento das contas nos últimos 6 meses" vazio="Nenhuma transação em conta nos últimos 6 meses." />
+        </Painel>
       </div>
       <div className="rounded-2xl border border-[#1E3D36] bg-[#12241F] divide-y divide-[#1E3D36]/60">
         {contas.map((c) => (

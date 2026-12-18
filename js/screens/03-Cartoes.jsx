@@ -33,14 +33,40 @@ function CardModal({ initial, onClose, onSave }) {
     </ModalShell>
   );
 }
-function CartoesScreen({ cartoes, onSaveCartao, onDeleteCartao }) {
+function CartoesScreen({ cartoes, transacoes, onSaveCartao, onDeleteCartao }) {
   const [modal, setModal] = useState(null);
+  // até 3 cartões com cor própria; os demais somam em "Outros cartões"
+  const seriesCartoes = useMemo(() => {
+    const lista = cartoes.length <= 4 ? cartoes : cartoes.slice(0, 3);
+    const s = lista.map((c, i) => ({ nome: c.nome, cor: CORES_SERIE[i], ids: [c.id] }));
+    if (cartoes.length > 4) s.push({ nome: "Outros cartões", cor: COR_NEUTRA, ids: cartoes.slice(3).map((c) => c.id) });
+    return s;
+  }, [cartoes]);
+  const gastosCartao = useMemo(() => {
+    const meses = ultimosMeses(6);
+    const porSerie = seriesCartoes.map((s) => somarPorMes(transacoes.filter((t) => t.tipo === "expense" && t.origemTipo === "cartao" && s.ids.includes(t.origemId)), meses, (t) => t.data, (t) => t.valor));
+    return meses.map((m, i) => ({ rotulo: m.rotulo, titulo: m.titulo, valores: porSerie.map((v) => v[i]) }));
+  }, [transacoes, seriesCartoes]);
+  const limiteTotal = cartoes.reduce((s, c) => s + c.limiteTotal, 0);
+  const limiteUsado = cartoes.reduce((s, c) => s + c.limiteUsado, 0);
+  const segmentosLimite = [
+    ...seriesCartoes.map((s) => ({ rotulo: s.nome, cor: s.cor, valor: cartoes.filter((c) => s.ids.includes(c.id)).reduce((t, c) => t + c.limiteUsado, 0) })),
+    { rotulo: "Disponível", cor: "#35524B", valor: Math.max(0, limiteTotal - limiteUsado) },
+  ];
   return (
     <div className="flex flex-col gap-5">
       <div className="flex justify-end">
         <button onClick={() => setModal("new")} className="inline-flex items-center gap-2 rounded-xl bg-[#D4AF6A] text-[#0D1917] font-semibold text-sm px-4 py-2.5 hover:brightness-110 transition">
           <Icon name="plus" className="w-4 h-4" strokeWidth={2.2} /> Novo cartão
         </button>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Painel titulo="Limite comprometido" subtitulo={cartoes.length ? formatMoney(limiteUsado) + " usados de " + formatMoney(limiteTotal) + " (" + formatPct(limiteTotal > 0 ? (limiteUsado / limiteTotal) * 100 : 0) + ")" : "Soma dos limites dos cartões"}>
+          <BarraSegmentada segmentos={segmentosLimite} titulo="Limite comprometido por cartão" vazio="Cadastre um cartão para ver o gráfico." />
+        </Painel>
+        <Painel titulo="Gastos no cartão" subtitulo="Saídas lançadas em cada cartão, últimos 6 meses">
+          <GraficoColunas grupos={gastosCartao} series={seriesCartoes} titulo="Gastos por cartão nos últimos 6 meses" vazio="Nenhum gasto no cartão nos últimos 6 meses." />
+        </Painel>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {cartoes.map((c) => {

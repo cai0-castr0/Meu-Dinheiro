@@ -85,12 +85,40 @@ function GoalRow({ meta, contas, onEdit, onDelete, onDeposit }) {
 }
 function MetasScreen({ metas, contas, categorias, onSaveMeta, onDeleteMeta, onDeposit }) {
   const [modal, setModal] = useState(null);
+  const guardado = metas.reduce((s, m) => s + m.valorAtual, 0);
+  const alvo = metas.reduce((s, m) => s + m.valorAlvo, 0);
+  const concluidas = metas.filter((m) => m.valorAtual >= m.valorAlvo).length;
+  const hoje = todayISO();
+  const proxima = metas.filter((m) => m.valorAtual < m.valorAlvo && m.dataLimite && m.dataLimite >= hoje).sort((a, b) => a.dataLimite.localeCompare(b.dataLimite))[0];
+  const atrasadas = metas.filter((m) => m.valorAtual < m.valorAlvo && m.dataLimite && m.dataLimite < hoje).length;
+  const aportesMes = useMemo(() => {
+    const meses = ultimosMeses(6);
+    const somas = somarPorMes(metas.flatMap((m) => m.aportes || []), meses, (a) => a.data, (a) => a.valor);
+    return meses.map((m, i) => ({ rotulo: m.rotulo, titulo: m.titulo, valores: [somas[i]] }));
+  }, [metas]);
   return (
     <div className="flex flex-col gap-5">
       <div className="flex justify-end">
         <button onClick={() => setModal("new")} className="inline-flex items-center gap-2 rounded-xl bg-[#D4AF6A] text-[#0D1917] font-semibold text-sm px-4 py-2.5 hover:brightness-110 transition">
           <Icon name="plus" className="w-4 h-4" strokeWidth={2.2} /> Nova meta
         </button>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Painel titulo="Progresso geral" subtitulo="Tudo o que já foi guardado somando todas as metas">
+          {metas.length ? (
+            <ResumoAnel pct={alvo > 0 ? (guardado / alvo) * 100 : 0} cor={COR_OURO} centro={formatPct(alvo > 0 ? (guardado / alvo) * 100 : 0)} sub="guardado"
+              linhas={[
+                { nome: "Guardado", valor: formatMoney(guardado), cor: COR_OURO },
+                { nome: "Falta juntar", valor: formatMoney(Math.max(0, alvo - guardado)) },
+                { nome: "Metas concluídas", valor: concluidas + " de " + metas.length },
+                proxima ? { nome: "Próximo prazo", valor: proxima.titulo.slice(0, 22) + (proxima.titulo.length > 22 ? "…" : "") + " · " + formatDate(proxima.dataLimite) }
+                        : { nome: "Prazos vencidos", valor: String(atrasadas), destaque: atrasadas > 0 ? COR_SAIDA : undefined },
+              ]} />
+          ) : <SemDados texto="Crie uma meta para acompanhar o progresso." />}
+        </Painel>
+        <Painel titulo="Aportes por mês" subtitulo="Quanto foi guardado nas metas, últimos 6 meses">
+          <GraficoColunas grupos={aportesMes} series={[{ nome: "Aportes", cor: COR_OURO }]} titulo="Aportes nas metas nos últimos 6 meses" vazio="Nenhum aporte nos últimos 6 meses." />
+        </Painel>
       </div>
       <div className="rounded-2xl border border-[#1E3D36] bg-[#12241F] divide-y divide-[#1E3D36]/60">
         {metas.map((m) => <GoalRow key={m.id} meta={m} contas={contas} onEdit={() => setModal(m)} onDelete={() => onDeleteMeta(m.id)} onDeposit={onDeposit} />)}

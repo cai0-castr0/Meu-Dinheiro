@@ -58,6 +58,7 @@ js/core/categorias.js       categorias de receita, catMap, priorityStyle
 js/core/helpers.js          formatMoney, formatDate, todayISO, isCurrentMonth, monthLabel
 js/data/api.js              chamadas à API (fetch) e migração do localStorage antigo
 js/components/...           Field, ProgressBar, Toast, ModalShell, OrigemSelect, Sidebar, TopBar, TransactionModal
+js/components/graficos.jsx  gráficos das telas (colunas, linha, barras, barra dividida, anel), em HTML/SVG sem biblioteca
 js/screens/01..08           uma tela por arquivo
 js/app.jsx                  componente App: carrega o estado do servidor e chama a API
 ```
