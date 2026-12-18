@@ -1,0 +1,11 @@
+html,body{ background:#0D1917; }
+body{ font-family:'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif; color:#F1E9D8; background:#0D1917; }
+::-webkit-scrollbar{ width:6px; height:6px; }
+::-webkit-scrollbar-track{ background:transparent; }
+::-webkit-scrollbar-thumb{ background:rgba(212,175,106,0.35); border-radius:9999px; }
+*:focus-visible{ outline:2px solid #D4AF6A; outline-offset:2px; border-radius:4px; }
+input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button{ opacity:0.5; }
+input, select{ color-scheme:dark; }
+@media (prefers-reduced-motion: reduce){ *, *::before, *::after{ animation-duration:0.01ms !important; transition-duration:0.01ms !important; } }
+@keyframes modalIn{ from{ opacity:0; transform:translateY(8px) scale(0.98);} to{ opacity:1; transform:translateY(0) scale(1);} }
+@keyframes toastIn{ from{ opacity:0; transform:translateY(10px);} to{ opacity:1; transform:translateY(0);} }

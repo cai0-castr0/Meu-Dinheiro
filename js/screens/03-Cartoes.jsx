@@ -1,0 +1,76 @@
+/* ================= Tela 3: Cartões de crédito ================= */
+function CardModal({ initial, onClose, onSave }) {
+  const [nome, setNome] = useState(initial?.nome || "");
+  const [limiteTotal, setLimiteTotal] = useState(initial ? String(initial.limiteTotal) : "");
+  const [limiteUsado, setLimiteUsado] = useState(initial ? String(initial.limiteUsado) : "0");
+  const [fechamento, setFechamento] = useState(initial ? String(initial.fechamento) : "5");
+  const [vencimento, setVencimento] = useState(initial ? String(initial.vencimento) : "15");
+  const [error, setError] = useState("");
+  const submit = () => {
+    const lt = parseFloat(String(limiteTotal).replace(",", "."));
+    const lu = parseFloat(String(limiteUsado).replace(",", ".")) || 0;
+    if (!nome.trim()) { setError("Informe o nome do cartão."); return; }
+    if (!(lt > 0)) { setError("Informe um limite total válido."); return; }
+    onSave({ id: initial?.id, nome: nome.trim(), limiteTotal: lt, limiteUsado: lu, fechamento: Number(fechamento) || 1, vencimento: Number(vencimento) || 1 });
+  };
+  return (
+    <ModalShell title={initial ? "Editar cartão" : "Novo cartão"} onClose={onClose}>
+      <Field label="Nome do cartão"><input autoFocus value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex: Nubank Ultravioleta" className={INPUT_CLS} /></Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Limite total"><input type="number" step="0.01" value={limiteTotal} onChange={(e) => setLimiteTotal(e.target.value)} className={INPUT_CLS + " tabular-nums"} /></Field>
+        <Field label="Limite utilizado"><input type="number" step="0.01" value={limiteUsado} onChange={(e) => setLimiteUsado(e.target.value)} className={INPUT_CLS + " tabular-nums"} /></Field>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Dia de fechamento"><input type="number" min="1" max="31" value={fechamento} onChange={(e) => setFechamento(e.target.value)} className={INPUT_CLS} /></Field>
+        <Field label="Dia de vencimento"><input type="number" min="1" max="31" value={vencimento} onChange={(e) => setVencimento(e.target.value)} className={INPUT_CLS} /></Field>
+      </div>
+      {error && <div className="text-xs text-[#E0847F] mb-3">{error}</div>}
+      <div className="flex items-center gap-2 mt-2">
+        <button onClick={onClose} className="flex-1 rounded-xl py-2.5 text-sm font-medium border border-[#1E3D36] text-[#F1E9D8]/70">Cancelar</button>
+        <button onClick={submit} className="flex-1 rounded-xl py-2.5 text-sm font-semibold bg-[#D4AF6A] text-[#0D1917] hover:brightness-110 transition">Salvar</button>
+      </div>
+    </ModalShell>
+  );
+}
+function CartoesScreen({ cartoes, onSaveCartao, onDeleteCartao }) {
+  const [modal, setModal] = useState(null);
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex justify-end">
+        <button onClick={() => setModal("new")} className="inline-flex items-center gap-2 rounded-xl bg-[#D4AF6A] text-[#0D1917] font-semibold text-sm px-4 py-2.5 hover:brightness-110 transition">
+          <Icon name="plus" className="w-4 h-4" strokeWidth={2.2} /> Novo cartão
+        </button>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {cartoes.map((c) => {
+          const disponivel = c.limiteTotal - c.limiteUsado;
+          const pct = c.limiteTotal > 0 ? (c.limiteUsado / c.limiteTotal) * 100 : 0;
+          const barColor = pct >= 90 ? "#E0847F" : pct >= 70 ? "#E0A75E" : "#D4AF6A";
+          return (
+            <div key={c.id} className="rounded-2xl border border-[#1E3D36] bg-gradient-to-br from-[#17302B] to-[#0F1E1C] p-5">
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2 text-sm font-medium"><Icon name="card" className="w-4 h-4" />{c.nome}</div>
+                <div className="flex items-center gap-1">
+                  <button onClick={() => setModal(c)} aria-label="Editar cartão" className="text-[#F1E9D8]/40 hover:text-[#D4AF6A] transition p-1"><Icon name="pencil" className="w-4 h-4" /></button>
+                  <DeleteButton onConfirm={() => onDeleteCartao(c.id)} />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3 mb-4 text-sm">
+                <div><div className="text-xs text-[#F1E9D8]/50">Limite total</div><div className="font-semibold tabular-nums">{formatMoney(c.limiteTotal)}</div></div>
+                <div><div className="text-xs text-[#F1E9D8]/50">Utilizado</div><div className="font-semibold tabular-nums" style={{ color: "#E0847F" }}>{formatMoney(c.limiteUsado)}</div></div>
+                <div><div className="text-xs text-[#F1E9D8]/50">Disponível</div><div className="font-semibold tabular-nums" style={{ color: disponivel >= 0 ? "#7FBFA0" : "#E0847F" }}>{formatMoney(disponivel)}</div></div>
+              </div>
+              <ProgressBar pct={pct} color={barColor} />
+              <div className="mt-2 flex items-center justify-between text-xs text-[#F1E9D8]/45">
+                <span>Fecha dia {c.fechamento} · Vence dia {c.vencimento}</span>
+                <span className="tabular-nums">{Math.round(pct)}% usado</span>
+              </div>
+            </div>
+          );
+        })}
+        {cartoes.length === 0 && <div className="text-sm text-[#F1E9D8]/40">Nenhum cartão cadastrado.</div>}
+      </div>
+      {modal && <CardModal initial={modal === "new" ? null : modal} onClose={() => setModal(null)} onSave={(d) => { onSaveCartao(d); setModal(null); }} />}
+    </div>
+  );
+}

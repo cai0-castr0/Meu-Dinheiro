@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Meu Dinheiro — Painel financeiro</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.24.7/babel.min.js"></script>
+<!-- Código do app, na ordem em que precisa ser carregado -->
+<script type="text/babel" data-presets="react" src="js/core/icones.jsx"></script>
+<script type="text/babel" data-presets="react" src="js/core/categorias.js"></script>
+<script type="text/babel" data-presets="react" src="js/core/helpers.js"></script>
+<script type="text/babel" data-presets="react" src="js/data/dados-iniciais.js"></script>
+<script type="text/babel" data-presets="react" src="js/data/sql-schema.js"></script>
+<script type="text/babel" data-presets="react" src="js/data/persistencia.js"></script>
+<script type="text/babel" data-presets="react" src="js/components/compartilhados.jsx"></script>
+<script type="text/babel" data-presets="react" src="js/components/navegacao.jsx"></script>
+<script type="text/babel" data-presets="react" src="js/components/TransactionModal.jsx"></script>
+<script type="text/babel" data-presets="react" src="js/screens/01-VisaoGeral.jsx"></script>
+<script type="text/babel" data-presets="react" src="js/screens/02-Contas.jsx"></script>
+<script type="text/babel" data-presets="react" src="js/screens/03-Cartoes.jsx"></script>
+<script type="text/babel" data-presets="react" src="js/screens/04-Transacoes.jsx"></script>
+<script type="text/babel" data-presets="react" src="js/screens/05-Orcamento.jsx"></script>
+<script type="text/babel" data-presets="react" src="js/screens/06-Metas.jsx"></script>
+<script type="text/babel" data-presets="react" src="js/screens/07-ComprasPlanejadas.jsx"></script>
+<script type="text/babel" data-presets="react" src="js/screens/08-ListaRapida.jsx"></script>
+<script type="text/babel" data-presets="react" src="js/app.jsx"></script>
+</body>
+</html>

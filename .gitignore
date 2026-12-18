@@ -1,0 +1,24 @@
+# Backup da versão antiga em arquivo único
+meu-dinheiro.html
+
+# Sistema operacional
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Editores
+.vscode/
+.idea/
+*.swp
+
+# Dependências e builds (caso venham a existir)
+node_modules/
+dist/
+
+# Variáveis de ambiente e banco local
+.env
+*.sqlite
+*.db
+
+# Logs
+*.log

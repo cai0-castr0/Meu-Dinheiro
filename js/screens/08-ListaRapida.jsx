@@ -1,0 +1,59 @@
+/* ================= Tela 8: Lista de compras rápida ================= */
+function FinalizeQuickListModal({ total, contas, cartoes, categorias, onClose, onConfirm }) {
+  const [origem, setOrigem] = useState(contas[0] ? "conta:" + contas[0].id : (cartoes[0] ? "cartao:" + cartoes[0].id : ""));
+  const [categoria, setCategoria] = useState((categorias.find((c) => c.key === "alimentacao") || categorias[0]).key);
+  const [titulo, setTitulo] = useState("Compras de mercado");
+  return (
+    <ModalShell title="Finalizar e confirmar lista" onClose={onClose}>
+      <div className="text-center mb-4"><div className="text-xs text-[#F1E9D8]/50">Total a lançar no extrato</div><div className="text-2xl font-semibold tabular-nums">{formatMoney(total)}</div></div>
+      <Field label="Título da transação"><input value={titulo} onChange={(e) => setTitulo(e.target.value)} className={INPUT_CLS} /></Field>
+      <Field label="Categoria"><select value={categoria} onChange={(e) => setCategoria(e.target.value)} className={INPUT_CLS}>{categorias.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></Field>
+      <Field label="Abater da conta ou cartão"><OrigemSelect value={origem} onChange={setOrigem} contas={contas} cartoes={cartoes} allowCartao={true} /></Field>
+      <div className="flex items-center gap-2 mt-2">
+        <button onClick={onClose} className="flex-1 rounded-xl py-2.5 text-sm font-medium border border-[#1E3D36] text-[#F1E9D8]/70">Cancelar</button>
+        <button onClick={() => onConfirm({ origemValue: origem, categoria, titulo: titulo.trim() || "Compras de mercado" })} className="flex-1 rounded-xl py-2.5 text-sm font-semibold bg-[#D4AF6A] text-[#0D1917] hover:brightness-110 transition">Confirmar</button>
+      </div>
+    </ModalShell>
+  );
+}
+function ComprasRapidasScreen({ comprasRapidas, contas, cartoes, categorias, onAddQuick, onUpdateQuickValor, onToggleQuick, onRemoveQuick, onFinalize }) {
+  const [nome, setNome] = useState("");
+  const [qtd, setQtd] = useState("1");
+  const [showFinalize, setShowFinalize] = useState(false);
+  const total = comprasRapidas.filter((i) => i.marcado).reduce((s, i) => s + (Number(i.valorReal) || 0), 0);
+  const anyMarcado = comprasRapidas.some((i) => i.marcado);
+  const add = () => { if (!nome.trim()) return; onAddQuick({ nome: nome.trim(), quantidade: Number(qtd) || 1 }); setNome(""); setQtd("1"); };
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="rounded-2xl border border-[#1E3D36] bg-[#12241F] p-4 flex flex-wrap items-center gap-2">
+        <input value={nome} onChange={(e) => setNome(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Item (ex: Arroz)" className="flex-1 min-w-[140px] bg-[#0D1917] border border-[#1E3D36] rounded-lg px-3 py-2 text-sm outline-none" />
+        <input type="number" min="1" value={qtd} onChange={(e) => setQtd(e.target.value)} className="w-20 bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2.5 py-2 text-sm tabular-nums outline-none" />
+        <button onClick={add} className="rounded-lg p-2 bg-[#D4AF6A] text-[#0D1917] hover:brightness-110 transition"><Icon name="plus" className="w-4 h-4" strokeWidth={2.4} /></button>
+      </div>
+      <div className="rounded-2xl border border-[#1E3D36] bg-[#12241F] divide-y divide-[#1E3D36]/60">
+        {comprasRapidas.map((it) => (
+          <div key={it.id} className={"flex items-center gap-3 p-3.5" + (it.marcado ? " opacity-[0.55]" : "")}>
+            <button onClick={() => onToggleQuick(it.id)} className={"w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition " + (it.marcado ? "bg-[#7FBFA0] border-[#7FBFA0] text-[#0D1917]" : "border-[#1E3D36] text-transparent")}>
+              <Icon name="check" className="w-3.5 h-3.5" strokeWidth={2.4} />
+            </button>
+            <div className={"flex-1 text-sm" + (it.marcado ? " line-through" : "")}>{it.nome} <span className="text-[#F1E9D8]/40">×{it.quantidade}</span></div>
+            <div className="relative">
+              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-[#F1E9D8]/40">R$</span>
+              <input type="number" step="0.01" placeholder="0,00" value={it.valorReal ?? ""} onChange={(e) => onUpdateQuickValor(it.id, e.target.value === "" ? null : e.target.value)}
+                     className="w-24 bg-[#0D1917] border border-[#1E3D36] rounded-lg pl-7 pr-2 py-1.5 text-sm tabular-nums outline-none" />
+            </div>
+            <button onClick={() => onRemoveQuick(it.id)} aria-label="Remover item" className="text-[#F1E9D8]/30 hover:text-[#E0847F] transition p-1"><Icon name="x" className="w-4 h-4" /></button>
+          </div>
+        ))}
+        {comprasRapidas.length === 0 && <div className="p-5 text-sm text-[#F1E9D8]/40">Lista vazia — adicione itens acima.</div>}
+      </div>
+      <div className="flex items-center justify-between rounded-2xl border border-[#1E3D36] bg-[#12241F] p-4">
+        <div><div className="text-xs text-[#F1E9D8]/50">Total marcado</div><div className="text-lg font-semibold tabular-nums">{formatMoney(total)}</div></div>
+        <button disabled={!anyMarcado} onClick={() => setShowFinalize(true)} className={"rounded-xl px-4 py-2.5 text-sm font-semibold transition " + (anyMarcado ? "bg-[#D4AF6A] text-[#0D1917] hover:brightness-110" : "bg-[#1E3D36] text-[#F1E9D8]/30 cursor-not-allowed")}>
+          Finalizar e confirmar lista
+        </button>
+      </div>
+      {showFinalize && <FinalizeQuickListModal total={total} contas={contas} cartoes={cartoes} categorias={categorias} onClose={() => setShowFinalize(false)} onConfirm={(d) => { onFinalize(d); setShowFinalize(false); }} />}
+    </div>
+  );
+}
