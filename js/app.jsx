@@ -9,7 +9,7 @@ function App() {
   const [erroConexao, setErroConexao] = useState("");
   const [activeTab, setActiveTab] = useState("overview");
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [toast, setToast] = useState("");
+  const [toast, setToast] = useState(null); // { texto, erro }
   const timersValor = useRef({});
   const { contas, cartoes, categorias, transacoes, metas, comprasPlanejadas, comprasRapidas } = dados;
 
@@ -19,21 +19,32 @@ function App() {
     (async () => {
       try {
         const e = await recarregar();
-        if (await migrarLocalStorageSePreciso(e)) { await recarregar(); setToast("Dados antigos do navegador migrados para o banco."); }
+        if (await migrarLocalStorageSePreciso(e)) { await recarregar(); avisar("Dados antigos do navegador migrados para o banco."); }
         setErroConexao("");
       } catch (err) { setErroConexao(err.message); }
       setCarregando(false);
     })();
   }, []);
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(""), 2600); return () => clearTimeout(t); }, [toast]);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.erro ? 5000 : 2600); return () => clearTimeout(t); }, [toast]);
+  const avisar = (texto) => setToast({ texto, erro: false });
+  const avisarErro = (texto) => setToast({ texto, erro: true });
 
-  /* Executa uma gravação na API, recarrega o banco e mostra a mensagem (ou o erro). */
+  /* Executa uma gravação na API, recarrega o banco e mostra a mensagem (ou o erro).
+     Devolve true se deu certo: os formulários só fecham nesse caso, para não perder o que foi digitado.
+     mensagemOk pode ser uma função que recebe a resposta da API. */
   const executar = async (acao, mensagemOk) => {
+    let resposta;
     try {
-      await acao();
-      await recarregar();
-      if (mensagemOk) setToast(mensagemOk);
-    } catch (err) { setToast(err.message); }
+      resposta = await acao();
+    } catch (err) {
+      avisarErro(err.message);
+      try { await recarregar(); } catch (e) { /* mantém o que está na tela */ }
+      return false;
+    }
+    try { await recarregar(); } catch (err) { avisarErro(err.message); return true; }
+    const texto = typeof mensagemOk === "function" ? mensagemOk(resposta) : mensagemOk;
+    if (texto) avisar(texto);
+    return true;
   };
 
   const handleSaveConta = (data) => executar(() => api.salvarConta(data), "Conta salva.");
@@ -45,7 +56,8 @@ function App() {
   const handleUpdateTransacao = (oldTx, data) => executar(() => api.atualizarTransacao(oldTx.id, { ...oldTx, ...data }), "Transação atualizada.");
   const handleDeleteTransacao = (tx) => executar(() => api.apagarTransacao(tx.id), "Transação removida.");
   const handleSaveMeta = (data) => executar(() => api.salvarMeta(data), "Meta salva.");
-  const handleDeleteMeta = (id) => executar(() => api.apagarMeta(id), "Meta removida.");
+  const handleDeleteMeta = (id) => executar(() => api.apagarMeta(id),
+    (r) => (r && r.devolvido > 0 ? "Meta removida. " + formatMoney(r.devolvido) + " voltaram para as contas." : "Meta removida."));
   const handleDeposit = (goalId, amount, origemValue) =>
     executar(() => api.aportarMeta(goalId, amount, Number(origemValue.split(":")[1])), "Aporte adicionado à meta.");
   const handleSavePlanned = (data) => executar(() => api.salvarPlanejada(data), "Compra planejada salva.");
@@ -64,12 +76,12 @@ function App() {
     clearTimeout(timersValor.current[id]);
     timersValor.current[id] = setTimeout(() => {
       delete timersValor.current[id];
-      api.atualizarRapida(id, { valorReal: v }).catch((err) => setToast(err.message));
+      api.atualizarRapida(id, { valorReal: v }).catch((err) => { avisarErro(err.message); recarregar().catch(() => {}); });
     }, 400);
   };
   const handleFinalizeQuick = ({ origemValue, categoria, titulo }) => {
     const parts = origemValue.split(":");
-    executar(async () => {
+    return executar(async () => {
       // garante que os valores ainda em espera foram gravados antes de somar
       await Promise.all(comprasRapidas.filter((i) => timersValor.current[i.id]).map((i) => {
         clearTimeout(timersValor.current[i.id]); delete timersValor.current[i.id];
@@ -87,7 +99,7 @@ function App() {
       <div className="max-w-md text-center space-y-3">
         <div className="text-lg font-semibold">Não foi possível falar com o servidor</div>
         <div className="text-sm text-[#F1E9D8]/60">{erroConexao}</div>
-        <div className="text-sm text-[#F1E9D8]/60">Na pasta do projeto, rode <code>py servidor.py</code> e abra http://localhost:8000.</div>
+        <div className="text-sm text-[#F1E9D8]/60">Na pasta do projeto, rode <code>py servidor.py</code> e abra http://localhost:8080.</div>
       </div>
     </div>
   );
@@ -97,6 +109,7 @@ function App() {
       <Sidebar active={activeTab} onSelect={setActiveTab} open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6">
         <TopBar title={currentTab.label} onMenuClick={() => setSidebarOpen(true)} />
+        <ErrorBoundary chave={activeTab}>
         {activeTab === "overview" && <OverviewScreen contas={contas} cartoes={cartoes} categorias={categorias} transacoes={transacoes} metas={metas} onAddTransacao={handleAddTransacao} setActiveTab={setActiveTab} />}
         {activeTab === "contas" && <ContasScreen contas={contas} onSaveConta={handleSaveConta} onDeleteConta={handleDeleteConta} />}
         {activeTab === "cartoes" && <CartoesScreen cartoes={cartoes} onSaveCartao={handleSaveCartao} onDeleteCartao={handleDeleteCartao} />}
@@ -105,6 +118,7 @@ function App() {
         {activeTab === "metas" && <MetasScreen metas={metas} contas={contas} categorias={categorias} onSaveMeta={handleSaveMeta} onDeleteMeta={handleDeleteMeta} onDeposit={handleDeposit} />}
         {activeTab === "comprasPlanejadas" && <ComprasPlanejadasScreen comprasPlanejadas={comprasPlanejadas} categorias={categorias} onSaveItem={handleSavePlanned} onDeleteItem={handleDeletePlanned} onToggleComprado={handleTogglePlanned} />}
         {activeTab === "comprasRapidas" && <ComprasRapidasScreen comprasRapidas={comprasRapidas} contas={contas} cartoes={cartoes} categorias={categorias} onAddQuick={handleAddQuick} onUpdateQuickValor={handleUpdateQuickValor} onToggleQuick={handleToggleQuick} onRemoveQuick={handleRemoveQuick} onFinalize={handleFinalizeQuick} />}
+        </ErrorBoundary>
       </div>
       <Toast message={toast} />
     </div>

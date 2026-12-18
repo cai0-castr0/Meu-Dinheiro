@@ -7,6 +7,8 @@ da conta acontecem juntos: se um falhar, nada é gravado.
 O banco usa nomes em snake_case (limite_total); o front-end usa camelCase
 (limiteTotal). A conversão acontece aqui, nas funções _para_* e nas leituras.
 """
+import math
+import re
 from datetime import date
 
 from .banco import gravar_config, ler_config
@@ -24,37 +26,75 @@ class ErroDeNegocio(Exception):
 
 
 # ----------------------------------------------------------------- validação
-def _texto(dados, campo, obrigatorio=True):
+VALOR_MAXIMO = 1_000_000_000  # R$ 1 bilhão: acima disso é erro de digitação
+TAMANHO_TEXTO = 120           # caracteres de um nome ou título
+ANO_MINIMO, ANO_MAXIMO = 1900, 2100
+_FORMATO_DATA = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _texto(dados, campo, obrigatorio=True, maximo=TAMANHO_TEXTO):
     valor = dados.get(campo)
+    if valor is not None and (isinstance(valor, bool) or not isinstance(valor, (str, int, float))):
+        raise ErroDeNegocio(f"O campo '{campo}' precisa ser um texto.")
     valor = "" if valor is None else str(valor).strip()
     if obrigatorio and not valor:
         raise ErroDeNegocio(f"O campo '{campo}' é obrigatório.")
+    if len(valor) > maximo:
+        raise ErroDeNegocio(f"O campo '{campo}' pode ter no máximo {maximo} caracteres.")
     return valor or None
 
 
-def _numero(dados, campo, obrigatorio=True, minimo=None):
+def _numero(dados, campo, obrigatorio=True, minimo=None, maximo=VALOR_MAXIMO):
     valor = dados.get(campo)
-    if valor in (None, ""):
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
         if obrigatorio:
             raise ErroDeNegocio(f"O campo '{campo}' é obrigatório.")
         return None
+    if isinstance(valor, bool) or not isinstance(valor, (str, int, float)):
+        raise ErroDeNegocio(f"O campo '{campo}' precisa ser um número.")
     try:
-        numero = round(float(str(valor).replace(",", ".")), 2)
+        numero = float(str(valor).strip().replace(",", "."))
     except ValueError:
         raise ErroDeNegocio(f"O campo '{campo}' precisa ser um número.")
+    if not math.isfinite(numero):  # nan, inf, 1e309...
+        raise ErroDeNegocio(f"O campo '{campo}' precisa ser um número.")
+    numero = round(numero, 2)
     if minimo is not None and numero < minimo:
-        raise ErroDeNegocio(f"O campo '{campo}' precisa ser no mínimo {minimo}.")
+        raise ErroDeNegocio(f"O campo '{campo}' precisa ser no mínimo {_brl(minimo)}.")
+    if abs(numero) > maximo:
+        raise ErroDeNegocio(f"O campo '{campo}' passa do máximo permitido ({_brl(maximo)}).")
     return numero
 
 
 def _inteiro(dados, campo, padrao=None):
     valor = dados.get(campo)
-    if valor in (None, ""):
+    if valor is None or valor == "":
         return padrao
-    try:
-        return int(valor)
-    except (TypeError, ValueError):
+    if isinstance(valor, bool):
         raise ErroDeNegocio(f"O campo '{campo}' precisa ser um número inteiro.")
+    if isinstance(valor, float) and valor.is_integer():
+        valor = int(valor)
+    if isinstance(valor, str) and re.fullmatch(r"-?\d{1,15}", valor.strip()):
+        valor = int(valor)
+    if not isinstance(valor, int) or abs(valor) >= 10 ** 15:
+        raise ErroDeNegocio(f"O campo '{campo}' precisa ser um número inteiro.")
+    return valor
+
+
+def _data(dados, campo, obrigatorio=True):
+    """Data no formato AAAA-MM-DD, entre 1900 e 2100."""
+    valor = _texto(dados, campo, obrigatorio=obrigatorio)
+    if valor is None:
+        return None
+    try:
+        if not _FORMATO_DATA.fullmatch(valor):
+            raise ValueError
+        d = date.fromisoformat(valor)
+    except ValueError:
+        raise ErroDeNegocio(f"Data inválida em '{campo}' (use AAAA-MM-DD).")
+    if not ANO_MINIMO <= d.year <= ANO_MAXIMO:
+        raise ErroDeNegocio(f"A data em '{campo}' precisa estar entre {ANO_MINIMO} e {ANO_MAXIMO}.")
+    return valor
 
 
 def _prioridade(dados):
@@ -67,6 +107,23 @@ def _prioridade(dados):
 def _existe(con, tabela, id_):
     if con.execute(f"SELECT 1 FROM {tabela} WHERE id = ?", (id_,)).fetchone() is None:
         raise ErroDeNegocio("Registro não encontrado.", 404)
+
+
+def _categoria(con, chave, tipo=None):
+    """Confere se a categoria existe (e, se tipo for dado, se é de receita/despesa)."""
+    if chave is None:
+        return None
+    linha = con.execute("SELECT tipo FROM categorias WHERE chave = ?", (chave,)).fetchone()
+    if linha is None:
+        raise ErroDeNegocio("Categoria não encontrada.")
+    if tipo is not None and linha["tipo"] != tipo:
+        raise ErroDeNegocio("Essa categoria é de receita, não de despesa." if tipo == "expense"
+                            else "Essa categoria é de despesa, não de receita.")
+    return chave
+
+
+def _brl(valor):
+    return "R$ " + f"{valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
 def _hoje():
@@ -134,13 +191,11 @@ def salvar_cartao(con, dados, id_=None):
     vencimento = _inteiro(dados, "vencimento", 20)
     if not (1 <= fechamento <= 31 and 1 <= vencimento <= 31):
         raise ErroDeNegocio("Os dias de fechamento e vencimento precisam estar entre 1 e 31.")
-    valores = (
-        _texto(dados, "nome"),
-        _numero(dados, "limiteTotal", minimo=0),
-        _numero(dados, "limiteUsado", obrigatorio=False) or 0,
-        fechamento,
-        vencimento,
-    )
+    limite_total = _numero(dados, "limiteTotal", minimo=0.01)
+    limite_usado = _numero(dados, "limiteUsado", obrigatorio=False, minimo=0) or 0
+    if limite_usado > limite_total:
+        raise ErroDeNegocio("O limite utilizado não pode ser maior que o limite total.")
+    valores = (_texto(dados, "nome"), limite_total, limite_usado, fechamento, vencimento)
     if id_ is None:
         return con.execute(
             "INSERT INTO cartoes (nome, limite_total, limite_usado, fechamento, vencimento) VALUES (?, ?, ?, ?, ?)",
@@ -176,14 +231,11 @@ def _ler_transacao(dados):
     origem_id = _inteiro(dados, "origemId")
     if origem_tipo not in ("conta", "cartao") or origem_id is None:
         raise ErroDeNegocio("Escolha a conta ou o cartão da transação.")
-    data_tx = _texto(dados, "data")
-    try:
-        date.fromisoformat(data_tx)
-    except ValueError:
-        raise ErroDeNegocio("Data inválida.")
+    if tipo == "income" and origem_tipo == "cartao":
+        raise ErroDeNegocio("Receitas entram numa conta, não no cartão de crédito.")
     return {
         "titulo": _texto(dados, "titulo"),
-        "data": data_tx,
+        "data": _data(dados, "data"),
         "categoria": _texto(dados, "categoria"),
         "tipo": tipo,
         "valor": _numero(dados, "valor", minimo=0.01),
@@ -202,16 +254,16 @@ def _aplicar_no_saldo(con, tx, fator):
                           (tx["valor"] * fator, tx["cartao_id"]))
     if cur.rowcount == 0:
         raise ErroDeNegocio("A conta ou o cartão escolhido não existe.")
-
-
-def _verificar_categoria(con, chave):
-    if con.execute("SELECT 1 FROM categorias WHERE chave = ?", (chave,)).fetchone() is None:
-        raise ErroDeNegocio("Categoria não encontrada.")
+    if tx["cartao_id"] is not None and fator > 0:
+        cartao = con.execute("SELECT limite_total, limite_usado FROM cartoes WHERE id = ?", (tx["cartao_id"],)).fetchone()
+        if cartao["limite_usado"] > cartao["limite_total"] + 0.001:
+            disponivel = cartao["limite_total"] - (cartao["limite_usado"] - tx["valor"])
+            raise ErroDeNegocio(f"Limite insuficiente no cartão: disponível {_brl(max(0, disponivel))}.")
 
 
 def criar_transacao(con, dados):
     tx = _ler_transacao(dados)
-    _verificar_categoria(con, tx["categoria"])
+    _categoria(con, tx["categoria"], tx["tipo"])
     _aplicar_no_saldo(con, tx, +1)
     return con.execute(
         "INSERT INTO transacoes (titulo, data, categoria, tipo, valor, conta_id, cartao_id) "
@@ -223,7 +275,7 @@ def atualizar_transacao(con, id_, dados):
     if antiga is None:
         raise ErroDeNegocio("Transação não encontrada.", 404)
     nova = _ler_transacao(dados)
-    _verificar_categoria(con, nova["categoria"])
+    _categoria(con, nova["categoria"], nova["tipo"])
     _aplicar_no_saldo(con, dict(antiga), -1)
     _aplicar_no_saldo(con, nova, +1)
     con.execute(
@@ -241,42 +293,65 @@ def apagar_transacao(con, id_):
 
 
 # --------------------------------------------------------------------- metas
+# O valor atual de uma meta é sempre a soma dos aportes. Ele só muda por aporte
+# (o valor inicial informado na criação vira o primeiro aporte, sem conta).
 def salvar_meta(con, dados, id_=None):
-    valores = (
-        _texto(dados, "titulo"),
-        _numero(dados, "valorAlvo", minimo=0.01),
-        _numero(dados, "valorAtual", obrigatorio=False, minimo=0) or 0,
-        _texto(dados, "categoria", obrigatorio=False),
-        _texto(dados, "dataLimite", obrigatorio=False),
-        _prioridade(dados),
-    )
+    titulo = _texto(dados, "titulo")
+    valor_alvo = _numero(dados, "valorAlvo", minimo=0.01)
+    categoria = _categoria(con, _texto(dados, "categoria", obrigatorio=False), "expense")
+    data_limite = _data(dados, "dataLimite", obrigatorio=False)
+    prioridade = _prioridade(dados)
     if id_ is None:
-        return con.execute(
+        valor_inicial = _numero(dados, "valorAtual", obrigatorio=False, minimo=0) or 0
+        if valor_inicial > valor_alvo:
+            raise ErroDeNegocio("O valor já guardado não pode ser maior que o valor alvo.")
+        novo_id = con.execute(
             "INSERT INTO metas (titulo, valor_alvo, valor_atual, categoria, data_limite, prioridade) VALUES (?, ?, ?, ?, ?, ?)",
-            valores).lastrowid
-    _existe(con, "metas", id_)
+            (titulo, valor_alvo, valor_inicial, categoria, data_limite, prioridade)).lastrowid
+        if valor_inicial > 0:
+            con.execute("INSERT INTO aportes_meta (meta_id, conta_id, data, valor) VALUES (?, NULL, ?, ?)",
+                        (novo_id, _hoje(), valor_inicial))
+        return novo_id
+    meta = con.execute("SELECT valor_atual FROM metas WHERE id = ?", (id_,)).fetchone()
+    if meta is None:
+        raise ErroDeNegocio("Registro não encontrado.", 404)
+    if valor_alvo < meta["valor_atual"]:
+        raise ErroDeNegocio(f"O valor alvo não pode ser menor que o já guardado ({_brl(meta['valor_atual'])}).")
     con.execute(
-        "UPDATE metas SET titulo = ?, valor_alvo = ?, valor_atual = ?, categoria = ?, data_limite = ?, prioridade = ? WHERE id = ?",
-        (*valores, id_))
+        "UPDATE metas SET titulo = ?, valor_alvo = ?, categoria = ?, data_limite = ?, prioridade = ? WHERE id = ?",
+        (titulo, valor_alvo, categoria, data_limite, prioridade, id_))
     return id_
 
 
 def apagar_meta(con, id_):
+    """Apaga a meta e devolve às contas o dinheiro que saiu delas em aportes."""
     _existe(con, "metas", id_)
+    devolvido = 0.0
+    for a in con.execute("SELECT conta_id, SUM(valor) AS total FROM aportes_meta "
+                         "WHERE meta_id = ? AND conta_id IS NOT NULL GROUP BY conta_id", (id_,)).fetchall():
+        con.execute("UPDATE contas SET saldo = round(saldo + ?, 2) WHERE id = ?", (a["total"], a["conta_id"]))
+        devolvido += a["total"]
     con.execute("DELETE FROM metas WHERE id = ?", (id_,))  # os aportes saem junto (ON DELETE CASCADE)
+    return round(devolvido, 2)
 
 
 def aportar_meta(con, meta_id, dados):
-    """Tira o dinheiro da conta e soma na meta, sem passar do valor alvo."""
+    """Tira o dinheiro da conta e soma na meta, sem passar do valor alvo nem do saldo da conta."""
     meta = con.execute("SELECT valor_alvo, valor_atual FROM metas WHERE id = ?", (meta_id,)).fetchone()
     if meta is None:
         raise ErroDeNegocio("Meta não encontrada.", 404)
     valor = _numero(dados, "valor", minimo=0.01)
     conta_id = _inteiro(dados, "contaId")
-    _existe(con, "contas", conta_id)
+    if conta_id is None:
+        raise ErroDeNegocio("Escolha a conta de onde sai o aporte.")
+    conta = con.execute("SELECT saldo FROM contas WHERE id = ?", (conta_id,)).fetchone()
+    if conta is None:
+        raise ErroDeNegocio("Conta não encontrada.", 404)
     aplicado = round(min(valor, max(0, meta["valor_alvo"] - meta["valor_atual"])), 2)
     if aplicado <= 0:
         raise ErroDeNegocio("Essa meta já foi atingida.")
+    if aplicado > conta["saldo"] + 0.001:
+        raise ErroDeNegocio(f"Saldo insuficiente na conta: disponível {_brl(max(0, conta['saldo']))}.")
     con.execute("UPDATE contas SET saldo = round(saldo - ?, 2) WHERE id = ?", (aplicado, conta_id))
     con.execute("UPDATE metas SET valor_atual = round(valor_atual + ?, 2) WHERE id = ?", (aplicado, meta_id))
     con.execute("INSERT INTO aportes_meta (meta_id, conta_id, data, valor) VALUES (?, ?, ?, ?)",
@@ -288,9 +363,9 @@ def aportar_meta(con, meta_id, dados):
 def salvar_planejada(con, dados, id_=None):
     valores = (
         _texto(dados, "nome"),
-        _texto(dados, "categoria", obrigatorio=False),
+        _categoria(con, _texto(dados, "categoria", obrigatorio=False), "expense"),
         _numero(dados, "valorEstimado", obrigatorio=False, minimo=0),
-        _texto(dados, "dataDesejada", obrigatorio=False),
+        _data(dados, "dataDesejada", obrigatorio=False),
         _prioridade(dados),
         1 if dados.get("comprado") else 0,
     )
@@ -367,6 +442,10 @@ def migrar_localstorage(con, dados):
     """
     if ler_config(con, "migrado_localstorage") is not None:
         raise ErroDeNegocio("Os dados do navegador já foram migrados.", 409)
+    # Só troca o banco pelos dados antigos se eles tiverem pelo menos uma conta:
+    # um pedido vazio ou malformado nunca apaga o que está gravado.
+    if not isinstance(dados.get("contas"), list) or not dados["contas"]:
+        raise ErroDeNegocio("Não há dados antigos para migrar.")
 
     for tabela in ("aportes_meta", "transacoes", "metas", "compras_planejadas", "compras_rapidas", "contas", "cartoes"):
         con.execute(f"DELETE FROM {tabela}")

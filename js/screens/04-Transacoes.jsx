@@ -8,10 +8,10 @@ function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransa
   const cats = catMap(categorias);
   const originName = (t) => { const list = t.origemTipo === "conta" ? contas : cartoes; const item = list.find((x) => x.id === t.origemId); return item ? item.nome : "—"; };
   const filtered = useMemo(() => {
-    const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - Number(periodo));
+    const cutoff = new Date(); cutoff.setHours(0, 0, 0, 0); cutoff.setDate(cutoff.getDate() - Number(periodo));
     return transacoes.filter((t) => {
       const d = new Date(t.data + "T00:00:00");
-      if (d < cutoff) return false;
+      if (periodo !== "tudo" && d < cutoff) return false;
       if (fOrigem !== "todas" && t.origemTipo + ":" + t.origemId !== fOrigem) return false;
       if (fTipo !== "todas" && t.tipo !== fTipo) return false;
       if (fCategoria !== "todas" && t.categoria !== fCategoria) return false;
@@ -22,7 +22,7 @@ function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransa
     <div className="flex flex-col gap-5">
       <div className="rounded-2xl border border-[#1E3D36] bg-[#12241F] p-4 flex flex-wrap items-center gap-2">
         <select value={periodo} onChange={(e) => setPeriodo(e.target.value)} className="bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2.5 py-2 text-sm outline-none">
-          <option value="7">Últimos 7 dias</option><option value="15">Últimos 15 dias</option><option value="30">Últimos 30 dias</option><option value="60">Últimos 60 dias</option>
+          <option value="7">Últimos 7 dias</option><option value="15">Últimos 15 dias</option><option value="30">Últimos 30 dias</option><option value="60">Últimos 60 dias</option><option value="90">Últimos 90 dias</option><option value="365">Último ano</option><option value="tudo">Todo o período</option>
         </select>
         <select value={fOrigem} onChange={(e) => setFOrigem(e.target.value)} className="bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2.5 py-2 text-sm outline-none">
           <option value="todas">Todas as origens</option>
@@ -59,10 +59,10 @@ function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransa
             </div>
           );
         })}
-        {filtered.length === 0 && <div className="p-5 text-sm text-[#F1E9D8]/40">Nenhuma transação no período selecionado.</div>}
+        {filtered.length === 0 && <div className="p-5 text-sm text-[#F1E9D8]/40">Nenhuma transação no período selecionado.{transacoes.length > 0 && periodo !== "tudo" ? " Escolha \"Todo o período\" para ver as mais antigas." : ""}</div>}
       </div>
       {modal && <TransactionModal initial={modal === "new" ? null : modal} contas={contas} cartoes={cartoes} categorias={categorias} onClose={() => setModal(null)}
-        onSave={(data) => { if (modal === "new") onAddTransacao(data); else onUpdateTransacao(modal, data); setModal(null); }} />}
+        onSave={async (data) => { const ok = modal === "new" ? await onAddTransacao(data) : await onUpdateTransacao(modal, data); if (ok) setModal(null); }} />}
     </div>
   );
 }

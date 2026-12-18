@@ -7,6 +7,7 @@ function TransactionModal({ initial, contas, cartoes, categorias, onClose, onSav
   const [categoria, setCategoria] = useState(initial?.categoria || categorias[0].key);
   const [origem, setOrigem] = useState(initial ? initial.origemTipo + ":" + initial.origemId : (contas[0] ? "conta:" + contas[0].id : ""));
   const [error, setError] = useState("");
+  const [enviando, enviar] = useEnvio();
   const catOptions = tipo === "income" ? INCOME_CATEGORIES : Object.fromEntries(categorias.map((c) => [c.key, c]));
   const changeTipo = (t) => {
     setTipo(t);
@@ -19,7 +20,7 @@ function TransactionModal({ initial, contas, cartoes, categorias, onClose, onSav
     if (!(parsed > 0)) { setError("Informe um valor válido."); return; }
     if (!origem) { setError("Selecione uma conta ou cartão."); return; }
     const [origemTipo, idStr] = origem.split(":");
-    onSave({ titulo: titulo.trim(), valor: parsed, data, categoria, tipo, origemTipo, origemId: Number(idStr) });
+    enviar(() => onSave({ titulo: titulo.trim(), valor: parsed, data, categoria, tipo, origemTipo, origemId: Number(idStr) }));
   };
   return (
     <ModalShell title={initial ? "Editar transação" : "Nova transação"} onClose={onClose}>
@@ -39,10 +40,7 @@ function TransactionModal({ initial, contas, cartoes, categorias, onClose, onSav
       <Field label="Categoria"><select value={categoria} onChange={(e) => setCategoria(e.target.value)} className={INPUT_CLS}>{Object.entries(catOptions).map(([k, c]) => <option key={k} value={k}>{c.label}</option>)}</select></Field>
       <Field label={tipo === "income" ? "Conta de destino" : "Pago com"}><OrigemSelect value={origem} onChange={setOrigem} contas={contas} cartoes={cartoes} allowCartao={tipo === "expense"} /></Field>
       {error && <div className="text-xs text-[#E0847F] mb-3">{error}</div>}
-      <div className="flex items-center gap-2 mt-2">
-        <button onClick={onClose} className="flex-1 rounded-xl py-2.5 text-sm font-medium border border-[#1E3D36] text-[#F1E9D8]/70">Cancelar</button>
-        <button onClick={submit} className="flex-1 rounded-xl py-2.5 text-sm font-semibold bg-[#D4AF6A] text-[#0D1917] hover:brightness-110 transition">Salvar</button>
-      </div>
+      <BotoesModal onClose={onClose} onSalvar={submit} enviando={enviando} />
     </ModalShell>
   );
 }

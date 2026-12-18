@@ -6,12 +6,16 @@ function CardModal({ initial, onClose, onSave }) {
   const [fechamento, setFechamento] = useState(initial ? String(initial.fechamento) : "5");
   const [vencimento, setVencimento] = useState(initial ? String(initial.vencimento) : "15");
   const [error, setError] = useState("");
+  const [enviando, enviar] = useEnvio();
   const submit = () => {
     const lt = parseFloat(String(limiteTotal).replace(",", "."));
     const lu = parseFloat(String(limiteUsado).replace(",", ".")) || 0;
     if (!nome.trim()) { setError("Informe o nome do cartão."); return; }
     if (!(lt > 0)) { setError("Informe um limite total válido."); return; }
-    onSave({ id: initial?.id, nome: nome.trim(), limiteTotal: lt, limiteUsado: lu, fechamento: Number(fechamento) || 1, vencimento: Number(vencimento) || 1 });
+    if (lu < 0 || lu > lt) { setError("O limite utilizado precisa ficar entre zero e o limite total."); return; }
+    const f = Number(fechamento), v = Number(vencimento);
+    if (!Number.isInteger(f) || !Number.isInteger(v) || f < 1 || f > 31 || v < 1 || v > 31) { setError("Os dias de fechamento e vencimento vão de 1 a 31."); return; }
+    enviar(() => onSave({ id: initial?.id, nome: nome.trim(), limiteTotal: lt, limiteUsado: lu, fechamento: Number(fechamento) || 1, vencimento: Number(vencimento) || 1 }));
   };
   return (
     <ModalShell title={initial ? "Editar cartão" : "Novo cartão"} onClose={onClose}>
@@ -25,10 +29,7 @@ function CardModal({ initial, onClose, onSave }) {
         <Field label="Dia de vencimento"><input type="number" min="1" max="31" value={vencimento} onChange={(e) => setVencimento(e.target.value)} className={INPUT_CLS} /></Field>
       </div>
       {error && <div className="text-xs text-[#E0847F] mb-3">{error}</div>}
-      <div className="flex items-center gap-2 mt-2">
-        <button onClick={onClose} className="flex-1 rounded-xl py-2.5 text-sm font-medium border border-[#1E3D36] text-[#F1E9D8]/70">Cancelar</button>
-        <button onClick={submit} className="flex-1 rounded-xl py-2.5 text-sm font-semibold bg-[#D4AF6A] text-[#0D1917] hover:brightness-110 transition">Salvar</button>
-      </div>
+      <BotoesModal onClose={onClose} onSalvar={submit} enviando={enviando} />
     </ModalShell>
   );
 }
@@ -70,7 +71,7 @@ function CartoesScreen({ cartoes, onSaveCartao, onDeleteCartao }) {
         })}
         {cartoes.length === 0 && <div className="text-sm text-[#F1E9D8]/40">Nenhum cartão cadastrado.</div>}
       </div>
-      {modal && <CardModal initial={modal === "new" ? null : modal} onClose={() => setModal(null)} onSave={(d) => { onSaveCartao(d); setModal(null); }} />}
+      {modal && <CardModal initial={modal === "new" ? null : modal} onClose={() => setModal(null)} onSave={async (d) => { if (await onSaveCartao(d)) setModal(null); }} />}
     </div>
   );
 }

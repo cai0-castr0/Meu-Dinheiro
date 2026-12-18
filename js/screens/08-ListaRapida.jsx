@@ -3,6 +3,7 @@ function FinalizeQuickListModal({ total, contas, cartoes, categorias, onClose, o
   const [origem, setOrigem] = useState(contas[0] ? "conta:" + contas[0].id : (cartoes[0] ? "cartao:" + cartoes[0].id : ""));
   const [categoria, setCategoria] = useState((categorias.find((c) => c.key === "alimentacao") || categorias[0]).key);
   const [titulo, setTitulo] = useState("Compras de mercado");
+  const [enviando, enviar] = useEnvio();
   return (
     <ModalShell title="Finalizar e confirmar lista" onClose={onClose}>
       <div className="text-center mb-4"><div className="text-xs text-[#F1E9D8]/50">Total a lançar no extrato</div><div className="text-2xl font-semibold tabular-nums">{formatMoney(total)}</div></div>
@@ -11,7 +12,7 @@ function FinalizeQuickListModal({ total, contas, cartoes, categorias, onClose, o
       <Field label="Abater da conta ou cartão"><OrigemSelect value={origem} onChange={setOrigem} contas={contas} cartoes={cartoes} allowCartao={true} /></Field>
       <div className="flex items-center gap-2 mt-2">
         <button onClick={onClose} className="flex-1 rounded-xl py-2.5 text-sm font-medium border border-[#1E3D36] text-[#F1E9D8]/70">Cancelar</button>
-        <button onClick={() => onConfirm({ origemValue: origem, categoria, titulo: titulo.trim() || "Compras de mercado" })} className="flex-1 rounded-xl py-2.5 text-sm font-semibold bg-[#D4AF6A] text-[#0D1917] hover:brightness-110 transition">Confirmar</button>
+        <button disabled={enviando || !origem} onClick={() => enviar(() => onConfirm({ origemValue: origem, categoria, titulo: titulo.trim() || "Compras de mercado" }))} className="flex-1 rounded-xl py-2.5 text-sm font-semibold bg-[#D4AF6A] text-[#0D1917] hover:brightness-110 transition disabled:opacity-60">{enviando ? "Lançando…" : "Confirmar"}</button>
       </div>
     </ModalShell>
   );
@@ -53,7 +54,7 @@ function ComprasRapidasScreen({ comprasRapidas, contas, cartoes, categorias, onA
           Finalizar e confirmar lista
         </button>
       </div>
-      {showFinalize && <FinalizeQuickListModal total={total} contas={contas} cartoes={cartoes} categorias={categorias} onClose={() => setShowFinalize(false)} onConfirm={(d) => { onFinalize(d); setShowFinalize(false); }} />}
+      {showFinalize && <FinalizeQuickListModal total={total} contas={contas} cartoes={cartoes} categorias={categorias} onClose={() => setShowFinalize(false)} onConfirm={async (d) => { if (await onFinalize(d)) setShowFinalize(false); }} />}
     </div>
   );
 }

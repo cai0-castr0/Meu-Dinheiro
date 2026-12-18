@@ -12,8 +12,8 @@ Dentro desta pasta, rode:
 py servidor.py
 ```
 
-(ou `python servidor.py`) e abra **http://localhost:8000**. Para outra porta:
-`py servidor.py 8080`. Ctrl+C para parar.
+(ou `python servidor.py`) e abra **http://localhost:8080**. Para outra porta:
+`py servidor.py 9000`. Ctrl+C para parar.
 
 Na primeira vez o servidor cria `dados/meu-dinheiro.db` com o esquema e os
 dados de exemplo. Se o navegador tinha dados da versão antiga (localStorage),
@@ -34,7 +34,11 @@ navegador (React)  --fetch /api/...-->  servidor.py  -->  backend/  -->  dados/m
 - O servidor só entrega `index.html`, `css/` e `js/`. A pasta `dados/` e o
   código Python não podem ser baixados pelo navegador, e o painel não tem
   exportação de JSON/SQL.
-- O servidor escuta só em `127.0.0.1` (este computador).
+- O servidor escuta só em `127.0.0.1` (este computador) e recusa pedidos de
+  outros sites (confere `Host` e `Origin`), corpos que não sejam JSON e corpos
+  acima de 1 MB.
+- As gravações entram numa fila (`BEGIN IMMEDIATE`, banco em modo WAL): dois
+  pedidos ao mesmo tempo nunca leem o mesmo saldo e gravam por cima um do outro.
 
 ## Estrutura
 
@@ -67,7 +71,7 @@ js/app.jsx                  componente App: carrega o estado do servidor e chama
 | POST / PUT / DELETE | `/api/cartoes[/id]` | idem para cartões |
 | PUT | `/api/categorias/chave` | muda o limite mensal do orçamento |
 | POST / PUT / DELETE | `/api/transacoes[/id]` | lança, edita, apaga e ajusta saldo/limite |
-| POST / PUT / DELETE | `/api/metas[/id]` | metas financeiras |
+| POST / PUT / DELETE | `/api/metas[/id]` | metas financeiras (apagar devolve os aportes às contas) |
 | POST | `/api/metas/id/aportes` | aporte: tira da conta e soma na meta |
 | POST / PUT / DELETE | `/api/compras-planejadas[/id]` | compras planejadas |
 | POST | `/api/compras-planejadas/id/alternar` | marca/desmarca como comprado |

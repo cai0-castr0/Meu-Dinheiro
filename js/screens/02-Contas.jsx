@@ -3,21 +3,20 @@ function AccountModal({ initial, onClose, onSave }) {
   const [nome, setNome] = useState(initial?.nome || "");
   const [saldo, setSaldo] = useState(initial ? String(initial.saldo) : "0");
   const [error, setError] = useState("");
+  const [enviando, enviar] = useEnvio();
   const submit = () => {
     const v = parseFloat(String(saldo).replace(",", "."));
     if (!nome.trim()) { setError("Informe o nome da conta."); return; }
     if (isNaN(v)) { setError("Informe um saldo válido."); return; }
-    onSave({ id: initial?.id, nome: nome.trim(), saldo: v });
+    enviar(() => onSave({ id: initial?.id, nome: nome.trim(), saldo: v }));
   };
   return (
     <ModalShell title={initial ? "Editar conta" : "Nova conta"} onClose={onClose}>
       <Field label="Nome da conta"><input autoFocus value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex: Nubank, Itaú, Dinheiro" className={INPUT_CLS} /></Field>
       <Field label={initial ? "Saldo atual" : "Saldo inicial"}><input type="number" step="0.01" value={saldo} onChange={(e) => setSaldo(e.target.value)} className={INPUT_CLS + " tabular-nums"} /></Field>
+      {initial && <div className="text-xs text-[#F1E9D8]/45 -mt-2 mb-4">Isto ajusta o saldo da conta. As transações já lançadas continuam valendo: se apagar uma depois, o valor dela volta para este saldo.</div>}
       {error && <div className="text-xs text-[#E0847F] mb-3">{error}</div>}
-      <div className="flex items-center gap-2 mt-2">
-        <button onClick={onClose} className="flex-1 rounded-xl py-2.5 text-sm font-medium border border-[#1E3D36] text-[#F1E9D8]/70">Cancelar</button>
-        <button onClick={submit} className="flex-1 rounded-xl py-2.5 text-sm font-semibold bg-[#D4AF6A] text-[#0D1917] hover:brightness-110 transition">Salvar</button>
-      </div>
+      <BotoesModal onClose={onClose} onSalvar={submit} enviando={enviando} />
     </ModalShell>
   );
 }
@@ -27,7 +26,7 @@ function ContasScreen({ contas, onSaveConta, onDeleteConta }) {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div><div className="text-xs text-[#F1E9D8]/50">Saldo total</div><div className="text-2xl font-semibold tabular-nums">{formatMoney(saldoGeral)}</div></div>
+        <div><div className="text-xs text-[#F1E9D8]/50">Saldo total</div><div className="text-2xl font-semibold tabular-nums" style={{ color: saldoGeral < 0 ? "#E0847F" : undefined }}>{formatMoney(saldoGeral)}</div></div>
         <button onClick={() => setModal("new")} className="inline-flex items-center gap-2 rounded-xl bg-[#D4AF6A] text-[#0D1917] font-semibold text-sm px-4 py-2.5 hover:brightness-110 transition">
           <Icon name="plus" className="w-4 h-4" strokeWidth={2.2} /> Nova conta
         </button>
@@ -44,7 +43,7 @@ function ContasScreen({ contas, onSaveConta, onDeleteConta }) {
         ))}
         {contas.length === 0 && <div className="p-5 text-sm text-[#F1E9D8]/40">Nenhuma conta cadastrada.</div>}
       </div>
-      {modal && <AccountModal initial={modal === "new" ? null : modal} onClose={() => setModal(null)} onSave={(d) => { onSaveConta(d); setModal(null); }} />}
+      {modal && <AccountModal initial={modal === "new" ? null : modal} onClose={() => setModal(null)} onSave={async (d) => { if (await onSaveConta(d)) setModal(null); }} />}
     </div>
   );
 }

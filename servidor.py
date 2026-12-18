@@ -1,11 +1,3 @@
-"""Inicia o Meu Dinheiro: cria/abre o banco SQLite e sobe o site com a API.
-
-Uso, dentro desta pasta:
-    py servidor.py          (ou: python servidor.py)
-    py servidor.py 8080     (outra porta)
-
-Depois abra http://localhost:8000 no navegador. Ctrl+C para parar.
-"""
 import sys
 from http.server import ThreadingHTTPServer
 
@@ -14,7 +6,7 @@ from backend.rotas import Manipulador
 
 
 def main():
-    porta = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
+    porta = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
     novo = inicializar()
     print(("Banco criado com dados de exemplo em " if novo else "Usando o banco ") + str(ARQUIVO_BANCO))
     # 127.0.0.1: só este computador acessa o servidor.

@@ -3,9 +3,18 @@
 Só os arquivos do site são servidos. A pasta dados/ (o banco) e o código
 Python ficam inacessíveis pelo navegador, então o usuário não consegue baixar o
 banco nem exportar os dados por aqui.
+
+Proteções da API (o servidor roda no computador da pessoa, mas o navegador dela
+também visita outros sites):
+- Host precisa ser localhost/127.0.0.1 na porta do servidor (bloqueia DNS rebinding);
+- se o navegador manda Origin, ele precisa ser o próprio painel (bloqueia outro
+  site de gravar aqui com um formulário ou fetch "simples");
+- corpo só em JSON (Content-Type application/json) e com no máximo 1 MB;
+- cada conexão tem tempo limite, para um pedido incompleto não prender o servidor.
 """
 import json
 import re
+import socket
 import sqlite3
 from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
@@ -18,7 +27,9 @@ from .banco import RAIZ, transacao
 ARQUIVOS_PUBLICOS = {"/", "/index.html", "/favicon.ico"}
 PASTAS_PUBLICAS = ("css", "js")
 
-N = r"(\d+)"  # um id numérico na URL
+N = r"(\d{1,15})"  # um id numérico na URL (mais dígitos que isso não existe no banco)
+TAMANHO_MAXIMO = 1_000_000  # bytes de corpo aceitos num pedido
+HOSTS_LOCAIS = ("localhost", "127.0.0.1")
 
 # (método, padrão da URL, função). A função recebe (con, corpo, *grupos_da_url).
 ROTAS = [
@@ -40,7 +51,7 @@ ROTAS = [
 
     ("POST", r"/api/metas", lambda con, corpo: {"id": repo.salvar_meta(con, corpo)}),
     ("PUT", rf"/api/metas/{N}", lambda con, corpo, i: {"id": repo.salvar_meta(con, corpo, int(i))}),
-    ("DELETE", rf"/api/metas/{N}", lambda con, corpo, i: repo.apagar_meta(con, int(i))),
+    ("DELETE", rf"/api/metas/{N}", lambda con, corpo, i: {"devolvido": repo.apagar_meta(con, int(i))}),
     ("POST", rf"/api/metas/{N}/aportes", lambda con, corpo, i: {"aplicado": repo.aportar_meta(con, int(i), corpo)}),
 
     ("POST", r"/api/compras-planejadas", lambda con, corpo: {"id": repo.salvar_planejada(con, corpo)}),
@@ -59,12 +70,37 @@ ROTAS = [
 ROTAS = [(m, re.compile(p + r"/?"), f) for m, p, f in ROTAS]
 
 
+class ErroHttp(Exception):
+    def __init__(self, status, mensagem):
+        super().__init__(mensagem)
+        self.status = status
+        self.mensagem = mensagem
+
+
 class Manipulador(SimpleHTTPRequestHandler):
+    timeout = 20  # segundos sem receber nada até a conexão ser fechada
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(RAIZ), **kwargs)
 
+    # ------------------------------------------------------------ proteções
+    def _porta(self):
+        return self.server.server_address[1]
+
+    def _host_valido(self):
+        host = (self.headers.get("Host") or "").strip().lower()
+        return host in {f"{h}:{self._porta()}" for h in HOSTS_LOCAIS}
+
+    def _origem_valida(self):
+        origem = self.headers.get("Origin")
+        if origem is None:
+            return True  # pedido que não veio de uma página (ex.: um script local)
+        return origem.strip().lower() in {f"http://{h}:{self._porta()}" for h in HOSTS_LOCAIS}
+
     # ------------------------------------------------------------ site
     def do_GET(self):
+        if not self._host_valido():
+            return self.send_error(421, "Host não permitido")
         caminho = self.path.split("?", 1)[0]
         if caminho.startswith("/api/"):
             return self._api("GET")
@@ -74,10 +110,20 @@ class Manipulador(SimpleHTTPRequestHandler):
 
     def _arquivo_publico(self, caminho):
         """Confere o arquivo REAL que seria entregue (depois de decodificar %2e%2e, ../ etc.)."""
-        if unquote(caminho) in ARQUIVOS_PUBLICOS:
-            return True
-        destino = Path(self.translate_path(caminho)).resolve()
+        try:
+            if "\x00" in unquote(caminho):  # %00 no caminho: nunca é um arquivo do site
+                return False
+            if unquote(caminho) in ARQUIVOS_PUBLICOS:
+                return True
+            destino = Path(self.translate_path(caminho)).resolve()
+        except (ValueError, OSError):  # ex.: %00 no caminho
+            return False
         return any(destino.is_relative_to(RAIZ / pasta) for pasta in PASTAS_PUBLICAS)
+
+    def list_directory(self, path):
+        """Sem listagem de pastas: /js/ responde 404 em vez de mostrar os arquivos."""
+        self.send_error(404, "Arquivo não encontrado")
+        return None
 
     def do_HEAD(self):
         self.send_error(405)
@@ -103,6 +149,10 @@ class Manipulador(SimpleHTTPRequestHandler):
         self._api("DELETE")
 
     def _api(self, metodo):
+        if not self._host_valido():
+            return self._json(421, {"erro": "Host não permitido."})
+        if not self._origem_valida():
+            return self._json(403, {"erro": "Pedido vindo de outro site recusado."})
         caminho = self.path.split("?", 1)[0]
         for m, padrao, funcao in ROTAS:
             achou = padrao.fullmatch(caminho)
@@ -112,32 +162,60 @@ class Manipulador(SimpleHTTPRequestHandler):
             return self._json(404, {"erro": "Rota não encontrada."})
         try:
             corpo = self._ler_corpo()
-            with transacao() as con:
+            with transacao(escrita=metodo != "GET") as con:
                 resultado = funcao(con, corpo, *achou.groups())
             self._json(200, resultado if resultado is not None else {"ok": True})
+        except ErroHttp as e:
+            self.close_connection = True  # o resto do corpo (se houver) não foi lido
+            self._json(e.status, {"erro": e.mensagem})
         except repo.ErroDeNegocio as e:
             self._json(e.status, {"erro": e.mensagem})
+        except (socket.timeout, TimeoutError):
+            self.close_connection = True
+            self._json(408, {"erro": "O pedido chegou incompleto."})
         except (ValueError, KeyError, TypeError) as e:
-            self._json(400, {"erro": f"Dados inválidos: {e}"})
+            self.log_error("Dados recusados: %r", e)
+            self._json(400, {"erro": "Dados inválidos."})
         except sqlite3.IntegrityError as e:
-            self._json(409, {"erro": f"O banco recusou a operação: {e}"})
+            self.log_error("Banco recusou: %r", e)
+            self._json(409, {"erro": "O banco recusou a operação porque os dados não batem com os registros existentes."})
         except Exception as e:  # noqa: BLE001 — qualquer outra falha vira 500 com log no terminal
             self.log_error("Erro na API: %r", e)
             self._json(500, {"erro": "Erro interno no servidor."})
 
     def _ler_corpo(self):
-        tamanho = int(self.headers.get("Content-Length") or 0)
+        bruto = self.headers.get("Content-Length") or "0"
+        if not bruto.isdigit():
+            raise ErroHttp(400, "Content-Length inválido.")
+        tamanho = int(bruto)
+        if tamanho > TAMANHO_MAXIMO:
+            raise ErroHttp(413, "Pedido grande demais.")
         if tamanho == 0:
             return {}
-        dados = json.loads(self.rfile.read(tamanho).decode("utf-8"))
+        tipo = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if tipo != "application/json":
+            raise ErroHttp(415, "O corpo precisa ser JSON (Content-Type: application/json).")
+        conteudo = self.rfile.read(tamanho)
+        if len(conteudo) < tamanho:
+            raise ErroHttp(400, "O pedido chegou incompleto.")
+        try:
+            dados = json.loads(conteudo.decode("utf-8"), parse_constant=_recusar_constante)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise ErroHttp(400, "O corpo do pedido não é um JSON válido.")
         if not isinstance(dados, dict):
-            raise ValueError("o corpo precisa ser um objeto JSON")
+            raise ErroHttp(400, "O corpo do pedido precisa ser um objeto JSON.")
         return dados
 
     def _json(self, status, dados):
-        conteudo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
+        # allow_nan=False: nunca devolver NaN/Infinity, que o navegador não consegue ler.
+        conteudo = json.dumps(dados, ensure_ascii=False, allow_nan=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(conteudo)))
         self.end_headers()
         self.wfile.write(conteudo)
+
+
+def _recusar_constante(nome):
+    """NaN, Infinity e -Infinity não são JSON de verdade: recusar em vez de virar número."""
+    raise ErroHttp(400, f"Valor inválido no JSON: {nome}.")

@@ -16,6 +16,7 @@ async function apiRequest(metodo, caminho, corpo) {
   let dados = null;
   try { dados = await resposta.json(); } catch (e) { /* resposta sem JSON */ }
   if (!resposta.ok) throw new Error((dados && dados.erro) || "Erro " + resposta.status + " no servidor.");
+  if (dados === null || typeof dados !== "object") throw new Error("O servidor mandou uma resposta que o painel não entende.");
   return dados;
 }
 
@@ -55,7 +56,7 @@ async function migrarLocalStorageSePreciso(estado) {
   if (!estado.precisaMigrarLocalStorage) return false;
   let antigo = null;
   try { antigo = JSON.parse(localStorage.getItem(LOCALSTORAGE_ANTIGO) || "null"); } catch (e) { antigo = null; }
-  if (antigo && antigo.contas) {
+  if (antigo && Array.isArray(antigo.contas) && antigo.contas.length > 0) {
     await apiRequest("POST", "/migracao/localstorage", antigo);
     try { localStorage.removeItem(LOCALSTORAGE_ANTIGO); } catch (e) {}
     return true;
