@@ -1,108 +1,102 @@
-/* ================= App ================= */
+/* ================= App =================
+   O estado vem do servidor (GET /api/estado). Cada ação chama a API, que grava
+   no SQLite, e em seguida o painel recarrega o estado atualizado do banco. */
+const ESTADO_VAZIO = { contas: [], cartoes: [], categorias: [], transacoes: [], metas: [], comprasPlanejadas: [], comprasRapidas: [] };
+
 function App() {
-  const [contas, setContas] = useState(() => (SAVED && SAVED.contas) || INITIAL_CONTAS);
-  const [cartoes, setCartoes] = useState(() => {
-    const base = (SAVED && SAVED.cartoes) || INITIAL_CARTOES;
-    return base.map((c) => ({ fechamento: 10, vencimento: 20, ...c }));
-  });
-  const [categorias, setCategorias] = useState(() => (SAVED && SAVED.categorias) || INITIAL_CATEGORIAS);
-  const [transacoes, setTransacoes] = useState(() => (SAVED && SAVED.transacoes) || INITIAL_TRANSACOES);
-  const [metas, setMetas] = useState(() => (SAVED && SAVED.metas) || INITIAL_METAS);
-  const [comprasPlanejadas, setComprasPlanejadas] = useState(() => (SAVED && SAVED.comprasPlanejadas) || INITIAL_COMPRAS_PLANEJADAS);
-  const [comprasRapidas, setComprasRapidas] = useState(() => (SAVED && SAVED.comprasRapidas) || INITIAL_COMPRAS_RAPIDAS);
+  const [dados, setDados] = useState(ESTADO_VAZIO);
+  const [carregando, setCarregando] = useState(true);
+  const [erroConexao, setErroConexao] = useState("");
   const [activeTab, setActiveTab] = useState("overview");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [toast, setToast] = useState("");
-  const nextId = useRef(1000);
+  const timersValor = useRef({});
+  const { contas, cartoes, categorias, transacoes, metas, comprasPlanejadas, comprasRapidas } = dados;
 
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(""), 2600); return () => clearTimeout(t); }, [toast]);
+  const recarregar = async () => { const e = await api.estado(); setDados(e); return e; };
+
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ contas, cartoes, categorias, transacoes, metas, comprasPlanejadas, comprasRapidas })); } catch (e) {}
-  }, [contas, cartoes, categorias, transacoes, metas, comprasPlanejadas, comprasRapidas]);
-
-  const handleSaveConta = (data) => { if (data.id) setContas((prev) => prev.map((c) => (c.id === data.id ? { ...c, ...data } : c))); else setContas((prev) => [...prev, { ...data, id: nextId.current++ }]); };
-  const handleDeleteConta = (id) => setContas((prev) => prev.filter((c) => c.id !== id));
-  const handleSaveCartao = (data) => { if (data.id) setCartoes((prev) => prev.map((c) => (c.id === data.id ? { ...c, ...data } : c))); else setCartoes((prev) => [...prev, { ...data, id: nextId.current++ }]); };
-  const handleDeleteCartao = (id) => setCartoes((prev) => prev.filter((c) => c.id !== id));
-  const handleUpdateCategoriaLimite = (key, limite) => setCategorias((prev) => prev.map((c) => (c.key === key ? { ...c, limiteMensal: limite } : c)));
-  const handleAddTransacao = (data) => { const tx = { ...data, id: nextId.current++ }; setTransacoes((prev) => [...prev, tx]); adjustBalances(tx, 1, setContas, setCartoes); setToast("Transação adicionada."); };
-  const handleUpdateTransacao = (oldTx, data) => {
-    const newTx = { ...oldTx, ...data };
-    adjustBalances(oldTx, -1, setContas, setCartoes);
-    adjustBalances(newTx, 1, setContas, setCartoes);
-    setTransacoes((prev) => prev.map((t) => (t.id === oldTx.id ? newTx : t)));
-    setToast("Transação atualizada.");
-  };
-  const handleDeleteTransacao = (tx) => { adjustBalances(tx, -1, setContas, setCartoes); setTransacoes((prev) => prev.filter((t) => t.id !== tx.id)); };
-  const handleSaveMeta = (data) => { if (data.id) setMetas((prev) => prev.map((m) => (m.id === data.id ? { ...m, ...data } : m))); else setMetas((prev) => [...prev, { ...data, id: nextId.current++ }]); };
-  const handleDeleteMeta = (id) => setMetas((prev) => prev.filter((m) => m.id !== id));
-  const handleDeposit = (goalId, amount, origemValue) => {
-    const contaId = Number(origemValue.split(":")[1]);
-    setMetas((prev) => prev.map((g) => {
-      if (g.id !== goalId) return g;
-      const applied = Math.min(amount, Math.max(0, g.valorAlvo - g.valorAtual));
-      if (applied > 0) setContas((cs) => cs.map((c) => (c.id === contaId ? { ...c, saldo: c.saldo - applied } : c)));
-      return { ...g, valorAtual: g.valorAtual + applied, aportes: [...g.aportes, { data: todayISO(), valor: applied }] };
-    }));
-    setToast("Aporte adicionado à meta.");
-  };
-  const handleSavePlanned = (data) => { if (data.id) setComprasPlanejadas((prev) => prev.map((i) => (i.id === data.id ? { ...i, ...data } : i))); else setComprasPlanejadas((prev) => [...prev, { ...data, id: nextId.current++ }]); };
-  const handleDeletePlanned = (id) => setComprasPlanejadas((prev) => prev.filter((i) => i.id !== id));
-  const handleTogglePlanned = (id) => setComprasPlanejadas((prev) => prev.map((i) => (i.id === id ? { ...i, comprado: !i.comprado } : i)));
-  const handleAddQuick = (item) => setComprasRapidas((prev) => [...prev, { id: nextId.current++, marcado: false, valorReal: null, ...item }]);
-  const handleUpdateQuickValor = (id, v) => setComprasRapidas((prev) => prev.map((i) => (i.id === id ? { ...i, valorReal: v } : i)));
-  const handleToggleQuick = (id) => setComprasRapidas((prev) => prev.map((i) => (i.id === id ? { ...i, marcado: !i.marcado } : i)));
-  const handleRemoveQuick = (id) => setComprasRapidas((prev) => prev.filter((i) => i.id !== id));
-  const handleFinalizeQuick = ({ origemValue, categoria, titulo }) => {
-    const checked = comprasRapidas.filter((i) => i.marcado);
-    const total = checked.reduce((s, i) => s + (Number(i.valorReal) || 0), 0);
-    if (!(total > 0)) { setToast("Nenhum valor informado."); return; }
-    const parts = origemValue.split(":");
-    const tx = { id: nextId.current++, titulo, data: todayISO(), categoria, tipo: "expense", valor: total, origemTipo: parts[0], origemId: Number(parts[1]) };
-    setTransacoes((prev) => [...prev, tx]);
-    adjustBalances(tx, 1, setContas, setCartoes);
-    setComprasRapidas((prev) => prev.filter((i) => !i.marcado));
-    setToast("Lista finalizada — transação lançada no extrato.");
-  };
-
-  const handleExportJson = async () => {
-    const data = { contas, cartoes, categorias, transacoes, metas, comprasPlanejadas, comprasRapidas };
-    const ok = await saveFile("meu-dinheiro-dados.json", JSON.stringify(data, null, 2), "application/json");
-    setToast(ok ? "Dados exportados (.json)." : "Não foi possível exportar.");
-  };
-  const handleExportSql = async () => {
-    const data = { contas, cartoes, categorias, transacoes, metas, comprasPlanejadas, comprasRapidas };
-    const ok = await saveFile("meu-dinheiro-backup-sql.txt", buildSqlDump(data), "text/plain");
-    setToast(ok ? "Script SQL exportado (.txt)." : "Não foi possível exportar.");
-  };
-  const handleImportFile = (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
+    (async () => {
       try {
-        const data = JSON.parse(reader.result);
-        if (data.contas) setContas(data.contas);
-        if (data.cartoes) setCartoes(data.cartoes);
-        if (data.categorias) setCategorias(data.categorias);
-        if (data.transacoes) setTransacoes(data.transacoes);
-        if (data.metas) setMetas(data.metas);
-        if (data.comprasPlanejadas) setComprasPlanejadas(data.comprasPlanejadas);
-        if (data.comprasRapidas) setComprasRapidas(data.comprasRapidas);
-        setToast("Dados importados.");
-      } catch (err) { setToast("Arquivo inválido."); }
-    };
-    reader.readAsText(file);
-    e.target.value = "";
+        const e = await recarregar();
+        if (await migrarLocalStorageSePreciso(e)) { await recarregar(); setToast("Dados antigos do navegador migrados para o banco."); }
+        setErroConexao("");
+      } catch (err) { setErroConexao(err.message); }
+      setCarregando(false);
+    })();
+  }, []);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(""), 2600); return () => clearTimeout(t); }, [toast]);
+
+  /* Executa uma gravação na API, recarrega o banco e mostra a mensagem (ou o erro). */
+  const executar = async (acao, mensagemOk) => {
+    try {
+      await acao();
+      await recarregar();
+      if (mensagemOk) setToast(mensagemOk);
+    } catch (err) { setToast(err.message); }
+  };
+
+  const handleSaveConta = (data) => executar(() => api.salvarConta(data), "Conta salva.");
+  const handleDeleteConta = (id) => executar(() => api.apagarConta(id), "Conta removida.");
+  const handleSaveCartao = (data) => executar(() => api.salvarCartao(data), "Cartão salvo.");
+  const handleDeleteCartao = (id) => executar(() => api.apagarCartao(id), "Cartão removido.");
+  const handleUpdateCategoriaLimite = (key, limite) => executar(() => api.atualizarLimite(key, limite), "Limite atualizado.");
+  const handleAddTransacao = (data) => executar(() => api.criarTransacao(data), "Transação adicionada.");
+  const handleUpdateTransacao = (oldTx, data) => executar(() => api.atualizarTransacao(oldTx.id, { ...oldTx, ...data }), "Transação atualizada.");
+  const handleDeleteTransacao = (tx) => executar(() => api.apagarTransacao(tx.id), "Transação removida.");
+  const handleSaveMeta = (data) => executar(() => api.salvarMeta(data), "Meta salva.");
+  const handleDeleteMeta = (id) => executar(() => api.apagarMeta(id), "Meta removida.");
+  const handleDeposit = (goalId, amount, origemValue) =>
+    executar(() => api.aportarMeta(goalId, amount, Number(origemValue.split(":")[1])), "Aporte adicionado à meta.");
+  const handleSavePlanned = (data) => executar(() => api.salvarPlanejada(data), "Compra planejada salva.");
+  const handleDeletePlanned = (id) => executar(() => api.apagarPlanejada(id));
+  const handleTogglePlanned = (id) => executar(() => api.alternarPlanejada(id));
+  const handleAddQuick = (item) => executar(() => api.criarRapida(item));
+  const handleToggleQuick = (id) => {
+    const item = comprasRapidas.find((i) => i.id === id);
+    if (item) executar(() => api.atualizarRapida(id, { marcado: !item.marcado }));
+  };
+  const handleRemoveQuick = (id) => executar(() => api.apagarRapida(id));
+  /* O valor muda a cada tecla: atualiza a tela na hora e só grava no banco
+     quando a pessoa para de digitar (400 ms), para não travar o campo. */
+  const handleUpdateQuickValor = (id, v) => {
+    setDados((prev) => ({ ...prev, comprasRapidas: prev.comprasRapidas.map((i) => (i.id === id ? { ...i, valorReal: v } : i)) }));
+    clearTimeout(timersValor.current[id]);
+    timersValor.current[id] = setTimeout(() => {
+      delete timersValor.current[id];
+      api.atualizarRapida(id, { valorReal: v }).catch((err) => setToast(err.message));
+    }, 400);
+  };
+  const handleFinalizeQuick = ({ origemValue, categoria, titulo }) => {
+    const parts = origemValue.split(":");
+    executar(async () => {
+      // garante que os valores ainda em espera foram gravados antes de somar
+      await Promise.all(comprasRapidas.filter((i) => timersValor.current[i.id]).map((i) => {
+        clearTimeout(timersValor.current[i.id]); delete timersValor.current[i.id];
+        return api.atualizarRapida(i.id, { valorReal: i.valorReal });
+      }));
+      await api.finalizarRapidas({ origemTipo: parts[0], origemId: Number(parts[1]), categoria, titulo });
+    }, "Lista finalizada — transação lançada no extrato.");
   };
 
   const currentTab = TABS.find((t) => t.key === activeTab);
+
+  if (carregando) return <div className="min-h-screen flex items-center justify-center text-[#F1E9D8]/60">Carregando dados do banco…</div>;
+  if (erroConexao) return (
+    <div className="min-h-screen flex items-center justify-center px-6">
+      <div className="max-w-md text-center space-y-3">
+        <div className="text-lg font-semibold">Não foi possível falar com o servidor</div>
+        <div className="text-sm text-[#F1E9D8]/60">{erroConexao}</div>
+        <div className="text-sm text-[#F1E9D8]/60">Na pasta do projeto, rode <code>py servidor.py</code> e abra http://localhost:8000.</div>
+      </div>
+    </div>
+  );
 
   return (
     <div className="min-h-screen flex">
       <Sidebar active={activeTab} onSelect={setActiveTab} open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6">
-        <TopBar title={currentTab.label} onMenuClick={() => setSidebarOpen(true)} onExportJson={handleExportJson} onExportSql={handleExportSql} onImportFile={handleImportFile} />
+        <TopBar title={currentTab.label} onMenuClick={() => setSidebarOpen(true)} />
         {activeTab === "overview" && <OverviewScreen contas={contas} cartoes={cartoes} categorias={categorias} transacoes={transacoes} metas={metas} onAddTransacao={handleAddTransacao} setActiveTab={setActiveTab} />}
         {activeTab === "contas" && <ContasScreen contas={contas} onSaveConta={handleSaveConta} onDeleteConta={handleDeleteConta} />}
         {activeTab === "cartoes" && <CartoesScreen cartoes={cartoes} onSaveCartao={handleSaveCartao} onDeleteCartao={handleDeleteCartao} />}

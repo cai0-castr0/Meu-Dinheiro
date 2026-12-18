@@ -1,19 +1,11 @@
-/* ================= categorias ================= */
+/* ================= categorias =================
+   As categorias de despesa (e seus limites) ficam no banco, tabela categorias.
+   Aqui ficam só as de receita, usadas para nome e cor na tela. */
 const INCOME_CATEGORIES = {
   salario: { label: "Salário", color: "#7FBFA0" },
   freelance: { label: "Freelance", color: "#A7D9BE" },
   outros_r: { label: "Outros", color: "#CFCABA" },
 };
-const INITIAL_CATEGORIAS = [
-  { key: "moradia", label: "Moradia", color: "#D4AF6A", limiteMensal: 2200 },
-  { key: "alimentacao", label: "Alimentação", color: "#E0847F", limiteMensal: 900 },
-  { key: "compras", label: "Compras", color: "#B79AE0", limiteMensal: 400 },
-  { key: "transporte", label: "Transporte", color: "#7FBFA0", limiteMensal: 350 },
-  { key: "educacao", label: "Educação", color: "#6FC2C6", limiteMensal: 300 },
-  { key: "lazer", label: "Lazer", color: "#8CA9D8", limiteMensal: 250 },
-  { key: "saude", label: "Saúde", color: "#D98CB3", limiteMensal: 300 },
-  { key: "outros", label: "Outros", color: "#9AA5A3", limiteMensal: 200 },
-];
 function catMap(categorias) {
   const map = { ...INCOME_CATEGORIES };
   categorias.forEach((c) => { map[c.key] = { label: c.label, color: c.color }; });

@@ -56,11 +56,3 @@ function OrigemSelect({ value, onChange, contas, cartoes, allowCartao }) {
     </select>
   );
 }
-function adjustBalances(tx, factor, setContas, setCartoes) {
-  if (tx.origemTipo === "conta") {
-    const amt = (tx.tipo === "income" ? tx.valor : -tx.valor) * factor;
-    setContas((prev) => prev.map((c) => (c.id === tx.origemId ? { ...c, saldo: c.saldo + amt } : c)));
-  } else {
-    setCartoes((prev) => prev.map((c) => (c.id === tx.origemId ? { ...c, limiteUsado: c.limiteUsado + tx.valor * factor } : c)));
-  }
-}

@@ -33,24 +33,12 @@ function Sidebar({ active, onSelect, open, onClose }) {
     </>
   );
 }
-function TopBar({ title, onMenuClick, onExportJson, onExportSql, onImportFile }) {
+function TopBar({ title, onMenuClick }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
       <div className="flex items-center gap-3">
         <button onClick={onMenuClick} className="md:hidden text-[#F1E9D8]/70 p-1" aria-label="Abrir menu"><Icon name="list" className="w-5 h-5" /></button>
         <div className="text-lg font-semibold">{title}</div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <button onClick={onExportJson} className="inline-flex items-center gap-1.5 text-xs font-medium rounded-lg border border-[#1E3D36] px-3 py-2 text-[#F1E9D8]/70 hover:border-[#F1E9D8]/30 transition">
-          <Icon name="download" className="w-3.5 h-3.5" /> Exportar .json
-        </button>
-        <button onClick={onExportSql} className="inline-flex items-center gap-1.5 text-xs font-medium rounded-lg border border-[#1E3D36] px-3 py-2 text-[#F1E9D8]/70 hover:border-[#F1E9D8]/30 transition">
-          <Icon name="download" className="w-3.5 h-3.5" /> Exportar .sql
-        </button>
-        <label className="inline-flex items-center gap-1.5 text-xs font-medium rounded-lg border border-[#1E3D36] px-3 py-2 text-[#F1E9D8]/70 hover:border-[#F1E9D8]/30 transition cursor-pointer">
-          <Icon name="upload" className="w-3.5 h-3.5" /> Importar dados
-          <input type="file" accept="application/json,.json" onChange={onImportFile} className="hidden" />
-        </label>
       </div>
     </div>
   );

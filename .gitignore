@@ -15,10 +15,15 @@ Desktop.ini
 node_modules/
 dist/
 
-# Variáveis de ambiente e banco local
+# Variáveis de ambiente e banco local (o banco real fica em dados/)
 .env
+dados/
 *.sqlite
 *.db
+
+# Python
+__pycache__/
+*.pyc
 
 # Logs
 *.log
