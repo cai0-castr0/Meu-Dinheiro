@@ -22,6 +22,19 @@ function OverviewScreen({ contas, cartoes, categorias, transacoes, metas, onAddT
   const entradasMes = useMemo(() => transacoes.filter((t) => t.tipo === "income" && isCurrentMonth(t.data)).reduce((s, t) => s + t.valor, 0), [transacoes]);
   const saidasMes = useMemo(() => transacoes.filter((t) => t.tipo === "expense" && isCurrentMonth(t.data)).reduce((s, t) => s + t.valor, 0), [transacoes]);
   const metasAtivas = metas.filter((m) => m.valorAtual < m.valorAlvo).length;
+  const fluxo = useMemo(() => fluxoMensal(transacoes), [transacoes]);
+  // gastos por categoria do mês atual; se o mês ainda não tem saídas, usa o último mês que teve
+  const gastosCategoria = useMemo(() => {
+    const saidas = transacoes.filter((t) => t.tipo === "expense");
+    const hoje = chaveMes(new Date());
+    let mes = hoje;
+    if (!saidas.some((t) => t.data.slice(0, 7) === hoje)) {
+      const anteriores = saidas.map((t) => t.data.slice(0, 7)).filter((m) => m < hoje).sort();
+      if (anteriores.length) mes = anteriores[anteriores.length - 1];
+    }
+    const [a, m] = mes.split("-").map(Number);
+    return { titulo: nomeMes(new Date(a, m - 1, 1)), atual: mes === hoje, itens: somarPorCategoria(saidas.filter((t) => t.data.slice(0, 7) === mes), catMap(categorias)) };
+  }, [transacoes, categorias]);
   return (
     <div className="flex flex-col gap-5">
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -29,6 +42,14 @@ function OverviewScreen({ contas, cartoes, categorias, transacoes, metas, onAddT
         <StatCard label="Fatura atual dos cartões" value={formatMoney(faturaCartoes)} icon="card" color="#E0847F" />
         <StatCard label={"Entradas — " + monthLabel()} value={formatMoney(entradasMes)} icon="up" color="#7FBFA0" />
         <StatCard label={"Saídas — " + monthLabel()} value={formatMoney(saidasMes)} icon="down" color="#E0847F" />
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
+        <Painel titulo="Entradas e saídas" subtitulo="Últimos 6 meses" className="lg:col-span-3">
+          <GraficoColunas grupos={fluxo} series={SERIES_FLUXO} titulo="Entradas e saídas dos últimos 6 meses" vazio="Nenhuma transação nos últimos 6 meses." />
+        </Painel>
+        <Painel titulo="Para onde foi o dinheiro" subtitulo={"Saídas por categoria — " + gastosCategoria.titulo + (gastosCategoria.atual ? "" : " (último mês com saídas)")} className="lg:col-span-2">
+          <BarrasHorizontais itens={gastosCategoria.itens} titulo="Saídas por categoria" vazio="Nenhuma saída lançada ainda." />
+        </Painel>
       </div>
       <div className="rounded-2xl border border-[#1E3D36] bg-[#12241F] p-6">
         <div className="text-sm font-semibold mb-3">Atalhos rápidos</div>

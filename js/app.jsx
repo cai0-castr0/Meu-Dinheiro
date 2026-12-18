@@ -92,6 +92,12 @@ function App() {
   };
 
   const currentTab = TABS.find((t) => t.key === activeTab);
+  /* Troca de tela: volta ao topo e deixa a animação de entrada (css/styles.css) cuidar do resto. */
+  const trocarTela = (key) => {
+    if (key === activeTab) return;
+    setActiveTab(key);
+    window.scrollTo({ top: 0 });
+  };
 
   if (carregando) return <div className="min-h-screen flex items-center justify-center text-[#F1E9D8]/60">Carregando dados do banco…</div>;
   if (erroConexao) return (
@@ -106,18 +112,20 @@ function App() {
 
   return (
     <div className="min-h-screen flex">
-      <Sidebar active={activeTab} onSelect={setActiveTab} open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <Sidebar active={activeTab} onSelect={trocarTela} open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6">
         <TopBar title={currentTab.label} onMenuClick={() => setSidebarOpen(true)} />
         <ErrorBoundary chave={activeTab}>
-        {activeTab === "overview" && <OverviewScreen contas={contas} cartoes={cartoes} categorias={categorias} transacoes={transacoes} metas={metas} onAddTransacao={handleAddTransacao} setActiveTab={setActiveTab} />}
-        {activeTab === "contas" && <ContasScreen contas={contas} onSaveConta={handleSaveConta} onDeleteConta={handleDeleteConta} />}
-        {activeTab === "cartoes" && <CartoesScreen cartoes={cartoes} onSaveCartao={handleSaveCartao} onDeleteCartao={handleDeleteCartao} />}
+        <div key={activeTab} className="tela-anim">
+        {activeTab === "overview" && <OverviewScreen contas={contas} cartoes={cartoes} categorias={categorias} transacoes={transacoes} metas={metas} onAddTransacao={handleAddTransacao} setActiveTab={trocarTela} />}
+        {activeTab === "contas" && <ContasScreen contas={contas} transacoes={transacoes} onSaveConta={handleSaveConta} onDeleteConta={handleDeleteConta} />}
+        {activeTab === "cartoes" && <CartoesScreen cartoes={cartoes} transacoes={transacoes} onSaveCartao={handleSaveCartao} onDeleteCartao={handleDeleteCartao} />}
         {activeTab === "transacoes" && <TransacoesScreen contas={contas} cartoes={cartoes} categorias={categorias} transacoes={transacoes} onAddTransacao={handleAddTransacao} onUpdateTransacao={handleUpdateTransacao} onDeleteTransacao={handleDeleteTransacao} />}
         {activeTab === "orcamento" && <OrcamentoScreen categorias={categorias} transacoes={transacoes} onUpdateLimite={handleUpdateCategoriaLimite} />}
         {activeTab === "metas" && <MetasScreen metas={metas} contas={contas} categorias={categorias} onSaveMeta={handleSaveMeta} onDeleteMeta={handleDeleteMeta} onDeposit={handleDeposit} />}
         {activeTab === "comprasPlanejadas" && <ComprasPlanejadasScreen comprasPlanejadas={comprasPlanejadas} categorias={categorias} onSaveItem={handleSavePlanned} onDeleteItem={handleDeletePlanned} onToggleComprado={handleTogglePlanned} />}
         {activeTab === "comprasRapidas" && <ComprasRapidasScreen comprasRapidas={comprasRapidas} contas={contas} cartoes={cartoes} categorias={categorias} onAddQuick={handleAddQuick} onUpdateQuickValor={handleUpdateQuickValor} onToggleQuick={handleToggleQuick} onRemoveQuick={handleRemoveQuick} onFinalize={handleFinalizeQuick} />}
+        </div>
         </ErrorBoundary>
       </div>
       <Toast message={toast} />

@@ -9,3 +9,17 @@ input, select{ color-scheme:dark; }
 @media (prefers-reduced-motion: reduce){ *, *::before, *::after{ animation-duration:0.01ms !important; transition-duration:0.01ms !important; } }
 @keyframes modalIn{ from{ opacity:0; transform:translateY(8px) scale(0.98);} to{ opacity:1; transform:translateY(0) scale(1);} }
 @keyframes toastIn{ from{ opacity:0; transform:translateY(10px);} to{ opacity:1; transform:translateY(0);} }
+@keyframes telaIn{ from{ opacity:0; transform:translateY(14px);} to{ opacity:1; transform:none;} }
+@keyframes tituloIn{ from{ opacity:0; transform:translateX(-8px);} to{ opacity:1; transform:none;} }
+@keyframes fundoIn{ from{ opacity:0;} to{ opacity:1;} }
+@keyframes dicaIn{ from{ opacity:0;} to{ opacity:1;} }
+/* Troca de tela: cada bloco da tela nova entra subindo e aparecendo, um pouco depois do anterior.
+   Os modais (.fixed) ficam de fora para não herdar a animação. */
+.tela-anim > * > *:not(.fixed){ animation: telaIn .5s cubic-bezier(.22,1,.36,1) both; }
+.tela-anim > * > *:nth-child(2):not(.fixed){ animation-delay:.06s; }
+.tela-anim > * > *:nth-child(3):not(.fixed){ animation-delay:.12s; }
+.tela-anim > * > *:nth-child(4):not(.fixed){ animation-delay:.18s; }
+.tela-anim > * > *:nth-child(n+5):not(.fixed){ animation-delay:.24s; }
+.titulo-anim{ animation: tituloIn .35s cubic-bezier(.22,1,.36,1) both; }
+.marcador-aba{ transition: top .35s cubic-bezier(.22,1,.36,1), height .35s cubic-bezier(.22,1,.36,1); }
+@media (prefers-reduced-motion: reduce){ *, *::before, *::after{ animation-delay:0s !important; transition-delay:0s !important; } }

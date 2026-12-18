@@ -32,6 +32,24 @@ function PlannedItemModal({ initial, categorias, onClose, onSave }) {
 function ComprasPlanejadasScreen({ comprasPlanejadas, categorias, onSaveItem, onDeleteItem, onToggleComprado }) {
   const [modal, setModal] = useState(null);
   const cats = catMap(categorias);
+  const pendentes = comprasPlanejadas.filter((it) => !it.comprado);
+  const valorDe = (it) => Number(it.valorEstimado) || 0;
+  const porPrioridade = ["Alta", "Média", "Baixa"].map((p) => ({ rotulo: "Prioridade " + p.toLowerCase(), cor: CORES_PRIORIDADE[p], valor: pendentes.filter((it) => it.prioridade === p).reduce((s, it) => s + valorDe(it), 0) }));
+  const jaComprado = comprasPlanejadas.filter((it) => it.comprado).reduce((s, it) => s + valorDe(it), 0);
+  // pendentes por mês desejado: atrasadas, este mês e os 4 seguintes, e o resto
+  const agenda = useMemo(() => {
+    const hoje = new Date();
+    const meses = Array.from({ length: 5 }, (_, i) => { const d = new Date(hoje.getFullYear(), hoje.getMonth() + i, 1); return { chave: chaveMes(d), rotulo: MESES_CURTOS[d.getMonth()], titulo: nomeMes(d) }; });
+    const grupos = [{ rotulo: "atrasadas", titulo: "Antes deste mês", valores: [0] }, ...meses.map((m) => ({ ...m, valores: [0] })), { rotulo: "depois", titulo: "Mais tarde ou sem data", valores: [0] }];
+    comprasPlanejadas.filter((it) => !it.comprado).forEach((it) => {
+      const m = it.dataDesejada ? it.dataDesejada.slice(0, 7) : null;
+      let i = grupos.length - 1;
+      if (m && m < meses[0].chave) i = 0;
+      else { const k = meses.findIndex((x) => x.chave === m); if (k >= 0) i = k + 1; }
+      grupos[i].valores[0] += Number(it.valorEstimado) || 0;
+    });
+    return grupos;
+  }, [comprasPlanejadas]);
   const sorted = useMemo(() => [...comprasPlanejadas].sort((a, b) => Number(a.comprado) - Number(b.comprado) || (a.dataDesejada || "9999-12-31").localeCompare(b.dataDesejada || "9999-12-31")), [comprasPlanejadas]);
   return (
     <div className="flex flex-col gap-5">
@@ -39,6 +57,14 @@ function ComprasPlanejadasScreen({ comprasPlanejadas, categorias, onSaveItem, on
         <button onClick={() => setModal("new")} className="inline-flex items-center gap-2 rounded-xl bg-[#D4AF6A] text-[#0D1917] font-semibold text-sm px-4 py-2.5 hover:brightness-110 transition">
           <Icon name="plus" className="w-4 h-4" strokeWidth={2.2} /> Novo item
         </button>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Painel titulo="Quanto falta comprar" subtitulo={pendentes.length + " " + (pendentes.length === 1 ? "item pendente" : "itens pendentes") + " · " + formatMoney(jaComprado) + " já comprados"}>
+          <BarraSegmentada segmentos={porPrioridade} titulo="Valor pendente por prioridade" vazio="Nenhuma compra pendente." />
+        </Painel>
+        <Painel titulo="Quando o dinheiro vai sair" subtitulo="Valor pendente pela data desejada">
+          <GraficoColunas grupos={agenda} series={[{ nome: "Valor estimado", cor: COR_OURO }]} titulo="Valor pendente por mês desejado" vazio="Nenhuma compra pendente." />
+        </Painel>
       </div>
       <div className="rounded-2xl border border-[#1E3D36] bg-[#12241F] divide-y divide-[#1E3D36]/60">
         {sorted.map((it) => {
