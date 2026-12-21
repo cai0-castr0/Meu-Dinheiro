@@ -81,7 +81,9 @@ async function novaTransacao(pagina, titulo, valor) {
 const navegador = await chromium.launch({ executablePath: CHROME, args: ["--host-resolver-rules=MAP caio-demo.github.io 127.0.0.1:8098"] });
 
 // ------------------------------------------------------------------ modo pessoal
-const servidor = await subir(PYTHON, [path.join("tests", "servidor_teste.py"), "8099"], "pronto");
+// API=v2 testa o modo pessoal com a API nova (py -m api); sem isso, com o servidor.py da v1.
+const SERVIDOR_TESTE = process.env.API === "v2" ? "servidor_teste_v2.py" : "servidor_teste.py";
+const servidor = await subir(PYTHON, [path.join("tests", SERVIDOR_TESTE), "8099"], "pronto");
 await passo("Modo pessoal: abre sem erros e percorre as 8 telas", async () => {
   const ctx = await navegador.newContext();
   const { pagina, erros } = await prepararPagina(ctx);
@@ -113,6 +115,22 @@ await passo("Modo pessoal: sem exportar nem importar na interface", async () => 
     const texto = (await pagina.locator("body").innerText()).toLowerCase();
     esperar(!/exportar|importar|\.sql\b|baixar dados/.test(texto), "achei exportar/importar na tela " + tela);
   }
+  await ctx.close();
+});
+await passo("Modo pessoal: apagar meta com aporte devolve o dinheiro à conta", async () => {
+  const ctx = await navegador.newContext();
+  const { pagina } = await prepararPagina(ctx);
+  await pagina.goto("http://localhost:8099/");
+  await pagina.locator(".titulo-anim").first().waitFor({ timeout: 15000 });
+  const r = await pagina.evaluate(async () => {
+    const meta = await api.salvarMeta({ titulo: "Meta do teste", valorAlvo: 500, prioridade: "Alta" });
+    const antes = (await api.estado()).contas[0];
+    await api.aportarMeta(meta.id, 50, antes.id);
+    const resposta = await api.apagarMeta(meta.id);
+    const depois = (await api.estado()).contas.find((c) => c.id === antes.id);
+    return { devolvido: resposta.devolvido, antes: antes.saldo, depois: depois.saldo };
+  });
+  esperar(r.devolvido === 50 && Math.abs(r.antes - r.depois) < 0.001, "meta não devolveu o aporte: " + JSON.stringify(r));
   await ctx.close();
 });
 servidor.kill();

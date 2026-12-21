@@ -71,7 +71,7 @@ def test_despesa_pode_deixar_saldo_negativo(api_vazia):
     assert api.conta(conta)["saldo"] == pytest.approx(-15)
 
 
-@pytest.mark.xfail(reason="item 13 / D5: saldo inicial ainda não é separado das transações (Fase 4)")
+@pytest.mark.pendente_v1("item 13 / D5: saldo inicial separado das transações")
 def test_editar_saldo_inicial_preserva_transacoes(api_vazia):
     api = api_vazia
     conta = api.ok("POST", "/contas", {"nome": "Inicial", "saldoInicial": 100})["id"]

@@ -51,18 +51,18 @@ def test_apagar_meta_devolve_so_o_que_saiu_das_contas(api_vazia):
     meta = api.nova_meta(alvo=1000, atual=50)
     api.ok("POST", f"/metas/{meta}/aportes", {"valor": 100, "contaId": a})
     api.ok("POST", f"/metas/{meta}/aportes", {"valor": 30, "contaId": b})
-    assert api.ok("DELETE", f"/metas/{meta}")["devolvido"] == pytest.approx(130)
+    assert api.ok("DELETE", f"/metas/{meta}", {"confirmar": True})["devolvido"] == pytest.approx(130)
     assert (api.conta(a)["saldo"], api.conta(b)["saldo"]) == (pytest.approx(1000), pytest.approx(1000))
 
 
-@pytest.mark.xfail(reason="item 11: apagar meta com aportes deveria pedir confirmação explícita (Fase 4)")
+@pytest.mark.pendente_v1("item 11: apagar meta com aportes pede confirmação")
 def test_apagar_meta_com_aportes_pede_confirmacao(api_vazia):
     api = api_vazia
     conta = api.nova_conta(saldo=100)
     meta = api.nova_meta(alvo=500)
     api.ok("POST", f"/metas/{meta}/aportes", {"valor": 50, "contaId": conta})
     assert api.pedir("DELETE", f"/metas/{meta}")[0] == 409
-    assert api.pedir("DELETE", f"/metas/{meta}?confirmar=1")[0] == 200
+    assert api.pedir("DELETE", f"/metas/{meta}", {"confirmar": True})[0] == 200
 
 
 def test_compras_planejadas(api_vazia):

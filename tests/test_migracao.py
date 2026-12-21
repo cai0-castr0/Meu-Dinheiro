@@ -48,7 +48,7 @@ def test_marcar_sem_migracao_fecha_a_rota(api):
     assert api.pedir("POST", "/migracao/localstorage", ANTIGO)[0] == 409
 
 
-@pytest.mark.xfail(reason="item 12: a migração aceita valorAtual diferente da soma dos aportes (Fase 4 recalcula)")
+@pytest.mark.pendente_v1("item 12: valor da meta recalculado pelos aportes na migração")
 def test_migracao_recalcula_meta_pelos_aportes(api):
     dados = {**ANTIGO, "metas": [{**ANTIGO["metas"][0], "valorAtual": 900}]}
     api.ok("POST", "/migracao/localstorage", dados)

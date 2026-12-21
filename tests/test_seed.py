@@ -73,12 +73,12 @@ def test_categoria_combina_com_o_tipo(gerado):
 
 
 def test_banco_gerado_funciona_na_api(gerado, pasta_banco):
-    from conftest import Api
+    from conftest import ApiV1
     caminho, _, _ = gerado
     destino = pasta_banco / "meu-dinheiro.db"
     destino.write_bytes(caminho.read_bytes())
     assert banco.inicializar() is False  # banco existente: não grava os dados de exemplo por cima
-    api = Api()
+    api = ApiV1()
     estado = api.estado()
     assert len(estado["transacoes"]) > 600 and estado["precisaMigrarLocalStorage"] is False
     conta = estado["contas"][0]["id"]
