@@ -19,7 +19,7 @@ RAIZ = PASTA_BACKEND.parent
 PASTA_DADOS = RAIZ / "dados"
 ARQUIVO_BANCO = PASTA_DADOS / "meu-dinheiro.db"
 
-VERSAO_ESQUEMA = "1"
+VERSAO_ESQUEMA = "2"
 ESPERA_TRAVA = 30  # segundos que um pedido espera outro terminar de gravar
 
 
@@ -68,11 +68,33 @@ def inicializar():
     with transacao() as con:
         for comando in _comandos((PASTA_BACKEND / "esquema.sql").read_text(encoding="utf-8")):
             con.execute(comando)
+        _migrar(con)
         if novo:
             for comando in _comandos((PASTA_BACKEND / "dados_iniciais.sql").read_text(encoding="utf-8")):
                 con.execute(comando)
         gravar_config(con, "versao_esquema", VERSAO_ESQUEMA)
     return novo
+
+
+# Colunas que entraram depois da versão 1. CREATE TABLE IF NOT EXISTS não mexe
+# numa tabela que já existe, então um banco antigo recebe a coluna aqui.
+COLUNAS_NOVAS = [
+    ("contas", "externo_id", "TEXT"),
+    ("cartoes", "externo_id", "TEXT"),
+    ("transacoes", "externo_id", "TEXT"),
+]
+
+
+def _migrar(con):
+    """Atualiza um banco antigo para o esquema atual sem perder nada."""
+    for tabela, coluna, tipo in COLUNAS_NOVAS:
+        existentes = {r["name"] for r in con.execute(f"PRAGMA table_info({tabela})")}
+        if coluna not in existentes:
+            con.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}")
+    # UNIQUE: a mesma conta/cartão/transação do banco nunca entra duas vezes
+    # (várias linhas com NULL continuam permitidas: são as lançadas à mão).
+    for tabela in ("contas", "cartoes", "transacoes"):
+        con.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS idx_{tabela}_externo ON {tabela}(externo_id)")
 
 
 def _comandos(script):

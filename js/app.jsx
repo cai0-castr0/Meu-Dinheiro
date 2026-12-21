@@ -49,6 +49,11 @@ function App() {
     return true;
   };
 
+  /* Sincronização com os bancos: pode levar alguns segundos (o servidor busca na Pluggy). */
+  const handleSincronizar = () => executar(() => api.sincronizar(), (r) => {
+    const base = r.novas === 0 ? "Sincronizado. Nenhuma transação nova." : "Sincronizado. " + r.novas + (r.novas === 1 ? " transação nova." : " transações novas.");
+    return r.avisos && r.avisos.length ? base + " " + r.avisos.join(" ") : base;
+  });
   const handleSaveConta = (data) => executar(() => api.salvarConta(data), "Conta salva.");
   const handleDeleteConta = (id) => executar(() => api.apagarConta(id), "Conta removida.");
   const handleSaveCartao = (data) => executar(() => api.salvarCartao(data), "Cartão salvo.");
@@ -128,7 +133,7 @@ function App() {
         {/* a chave inclui o filtro: vir de outro atalho com outro filtro recria a tela de Transações */}
         <div key={activeTab + JSON.stringify(filtroTransacoes || {})} className="tela-anim">
         {activeTab === "overview" && <OverviewScreen contas={contas} cartoes={cartoes} categorias={categorias} transacoes={transacoes} navegar={trocarTela} />}
-        {activeTab === "contas" && <ContasScreen contas={contas} transacoes={transacoes} categorias={categorias} onSaveConta={handleSaveConta} onDeleteConta={handleDeleteConta} navegar={trocarTela} />}
+        {activeTab === "contas" && <ContasScreen contas={contas} transacoes={transacoes} categorias={categorias} sincronizacao={dados.sincronizacao} onSincronizar={handleSincronizar} onSaveConta={handleSaveConta} onDeleteConta={handleDeleteConta} navegar={trocarTela} />}
         {activeTab === "cartoes" && <CartoesScreen cartoes={cartoes} transacoes={transacoes} onSaveCartao={handleSaveCartao} onDeleteCartao={handleDeleteCartao} />}
         {activeTab === "transacoes" && <TransacoesScreen contas={contas} cartoes={cartoes} categorias={categorias} transacoes={transacoes} onAddTransacao={handleAddTransacao} onUpdateTransacao={handleUpdateTransacao} onDeleteTransacao={handleDeleteTransacao} filtroInicial={filtroTransacoes} />}
         {activeTab === "orcamento" && <OrcamentoScreen categorias={categorias} transacoes={transacoes} onUpdateLimite={handleUpdateCategoriaLimite} />}

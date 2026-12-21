@@ -13,7 +13,9 @@ CREATE TABLE IF NOT EXISTS configuracao (
 CREATE TABLE IF NOT EXISTS contas (
   id    INTEGER PRIMARY KEY AUTOINCREMENT,
   nome  TEXT NOT NULL CHECK (length(trim(nome)) > 0),
-  saldo REAL NOT NULL DEFAULT 0
+  saldo REAL NOT NULL DEFAULT 0,
+  -- id da conta na Pluggy quando ela vem da sincronização com o banco (NULL = conta manual)
+  externo_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS cartoes (
@@ -22,7 +24,8 @@ CREATE TABLE IF NOT EXISTS cartoes (
   limite_total REAL NOT NULL CHECK (limite_total >= 0),
   limite_usado REAL NOT NULL DEFAULT 0,
   fechamento   INTEGER NOT NULL DEFAULT 10 CHECK (fechamento BETWEEN 1 AND 31),
-  vencimento   INTEGER NOT NULL DEFAULT 20 CHECK (vencimento BETWEEN 1 AND 31)
+  vencimento   INTEGER NOT NULL DEFAULT 20 CHECK (vencimento BETWEEN 1 AND 31),
+  externo_id   TEXT -- id do cartão na Pluggy (NULL = cartão manual)
 );
 
 -- Categorias de despesa (com limite mensal do orçamento) e de receita (limite 0).
@@ -44,6 +47,9 @@ CREATE TABLE IF NOT EXISTS transacoes (
   valor     REAL NOT NULL CHECK (valor > 0),
   conta_id  INTEGER REFERENCES contas(id),
   cartao_id INTEGER REFERENCES cartoes(id),
+  -- id da transação na Pluggy (NULL = lançada à mão). Transação com externo_id
+  -- não mexe no saldo: o saldo das contas sincronizadas vem do próprio banco.
+  externo_id TEXT,
   CHECK ((conta_id IS NULL) <> (cartao_id IS NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_transacoes_data      ON transacoes(data);
@@ -87,4 +93,20 @@ CREATE TABLE IF NOT EXISTS compras_rapidas (
   quantidade INTEGER NOT NULL DEFAULT 1 CHECK (quantidade > 0),
   valor_real REAL,
   marcado    INTEGER NOT NULL DEFAULT 0 CHECK (marcado IN (0, 1))
+);
+
+-- Sincronização com os bancos (Pluggy / Open Finance). Os índices únicos de
+-- externo_id ficam em banco.py, porque bancos antigos ganham a coluna por ALTER TABLE.
+
+-- Uma linha por sincronização que deu certo (o que entrou e os avisos).
+CREATE TABLE IF NOT EXISTS sincronizacoes (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  data_hora TEXT NOT NULL,           -- AAAA-MM-DD HH:MM:SS, hora local
+  novas     INTEGER NOT NULL DEFAULT 0,
+  avisos    TEXT                     -- texto livre, uma linha por aviso
+);
+
+-- Transações do banco que a pessoa apagou: a próxima sincronização não traz de volta.
+CREATE TABLE IF NOT EXISTS transacoes_ignoradas (
+  externo_id TEXT PRIMARY KEY
 );

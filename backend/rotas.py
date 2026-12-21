@@ -20,7 +20,9 @@ from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import unquote
 
+from . import pluggy
 from . import repositorio as repo
+from . import sincronizacao
 from .banco import RAIZ, transacao
 
 # Caminhos públicos do site. Qualquer outro arquivo responde 404.
@@ -66,8 +68,25 @@ ROTAS = [
 
     ("POST", r"/api/migracao/localstorage", lambda con, corpo: {"ignoradas": repo.migrar_localstorage(con, corpo)}),
     ("POST", r"/api/migracao/nada", lambda con, corpo: repo.marcar_sem_migracao(con)),
+
+    # Sincronização com os bancos: a busca na Pluggy (lenta, pela internet) roda ANTES
+    # da transação SQL, em _buscar_nos_bancos; só a gravação entra na fila do banco.
+    ("POST", r"/api/sincronizar", lambda con, corpo: sincronizacao.gravar(con, corpo)),
 ]
 ROTAS = [(m, re.compile(p + r"/?"), f) for m, p, f in ROTAS]
+
+
+def _buscar_nos_bancos(corpo):
+    with transacao(escrita=False) as con:
+        desde = sincronizacao.data_inicial(con)
+    try:
+        return pluggy.coletar(desde)
+    except pluggy.ErroPluggy as e:
+        raise repo.ErroDeNegocio(str(e), 502)
+
+
+# Rotas que precisam preparar algo fora da transação. O resultado vira o "corpo" da rota.
+PREPAROS = {"/api/sincronizar": _buscar_nos_bancos}
 
 
 class ErroHttp(Exception):
@@ -162,6 +181,9 @@ class Manipulador(SimpleHTTPRequestHandler):
             return self._json(404, {"erro": "Rota não encontrada."})
         try:
             corpo = self._ler_corpo()
+            preparo = PREPAROS.get(caminho.rstrip("/"))
+            if preparo is not None:
+                corpo = preparo(corpo)
             with transacao(escrita=metodo != "GET") as con:
                 resultado = funcao(con, corpo, *achou.groups())
             self._json(200, resultado if resultado is not None else {"ok": True})

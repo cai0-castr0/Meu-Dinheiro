@@ -1,0 +1,6 @@
+{
+  "clientId": "cole aqui o Client ID da sua aplicação na Pluggy",
+  "clientSecret": "cole aqui o Client Secret",
+  "itemIds": ["cole aqui o Item ID de cada banco conectado no Meu Pluggy"],
+  "diasIniciais": 90
+}

@@ -87,6 +87,10 @@ function ModalShell({ title, onClose, children }) {
     </div>
   );
 }
+/* Selo "banco": marca o que veio da sincronização com o banco (Pluggy). */
+function SeloBanco({ titulo = "Veio da sincronização com o banco" }) {
+  return <span title={titulo} className="inline-flex items-center gap-1 rounded-md bg-[#6FC2C6]/12 text-[#6FC2C6] px-1.5 py-px text-[10px] font-medium uppercase tracking-wide shrink-0"><Icon name="sync" className="w-2.5 h-2.5" strokeWidth={2.4} />banco</span>;
+}
 function OrigemSelect({ value, onChange, contas, cartoes, allowCartao }) {
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} className={INPUT_CLS}>

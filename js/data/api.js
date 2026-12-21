@@ -47,6 +47,9 @@ const api = {
   atualizarRapida: (id, campos) => apiRequest("PUT", "/compras-rapidas/" + id, campos),
   apagarRapida: (id) => apiRequest("DELETE", "/compras-rapidas/" + id),
   finalizarRapidas: (d) => apiRequest("POST", "/compras-rapidas/finalizar", d),
+
+  // busca contas, cartões e transações nos bancos (Pluggy) e grava no banco local
+  sincronizar: () => apiRequest("POST", "/sincronizar"),
 };
 
 /* ---------- migração única dos dados que a versão antiga guardava no navegador ---------- */

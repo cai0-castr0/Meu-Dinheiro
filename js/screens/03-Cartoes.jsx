@@ -24,6 +24,7 @@ function CardModal({ initial, onClose, onSave }) {
         <Field label="Limite total"><CampoValor valor={limiteTotal} onChange={setLimiteTotal} placeholder="0,00" className={INPUT_CLS + " tabular-nums"} /></Field>
         <Field label="Limite utilizado"><CampoValor valor={limiteUsado} onChange={setLimiteUsado} className={INPUT_CLS + " tabular-nums"} /></Field>
       </div>
+      {initial?.sincronizada && <div className="text-xs text-[#F1E9D8]/45 -mt-2 mb-4">Este cartão vem do banco: o limite total e o utilizado são atualizados a cada sincronização. Nome, fechamento e vencimento ficam como você deixar.</div>}
       <div className="grid grid-cols-2 gap-3">
         <Field label="Dia de fechamento"><input type="number" min="1" max="31" value={fechamento} onChange={(e) => setFechamento(e.target.value)} className={INPUT_CLS} /></Field>
         <Field label="Dia de vencimento"><input type="number" min="1" max="31" value={vencimento} onChange={(e) => setVencimento(e.target.value)} className={INPUT_CLS} /></Field>
@@ -76,7 +77,7 @@ function CartoesScreen({ cartoes, transacoes, onSaveCartao, onDeleteCartao }) {
           return (
             <div key={c.id} className="rounded-2xl border border-[#1E3D36] bg-gradient-to-br from-[#17302B] to-[#0F1E1C] p-5">
               <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2 text-sm font-medium"><Icon name="card" className="w-4 h-4" />{c.nome}</div>
+                <div className="flex items-center gap-2 text-sm font-medium"><Icon name="card" className="w-4 h-4" />{c.nome}{c.sincronizada && <SeloBanco titulo="Limite usado atualizado pela sincronização com o banco" />}</div>
                 <div className="flex items-center gap-1">
                   <button onClick={() => setModal(c)} aria-label="Editar cartão" className="text-[#F1E9D8]/40 hover:text-[#D4AF6A] transition p-1"><Icon name="pencil" className="w-4 h-4" /></button>
                   <DeleteButton onConfirm={() => onDeleteCartao(c.id)} />

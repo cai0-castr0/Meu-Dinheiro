@@ -14,7 +14,8 @@ function AccountModal({ initial, onClose, onSave }) {
     <ModalShell title={initial ? "Editar conta" : "Nova conta"} onClose={onClose}>
       <Field label="Nome da conta"><input autoFocus value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex: Nubank, Itaú, Dinheiro" className={INPUT_CLS} /></Field>
       <Field label={initial ? "Saldo atual" : "Saldo inicial"}><CampoValor valor={saldo} onChange={setSaldo} negativo className={INPUT_CLS + " tabular-nums"} /></Field>
-      {initial && <div className="text-xs text-[#F1E9D8]/45 -mt-2 mb-4">Isto ajusta o saldo da conta. As transações já lançadas continuam valendo: se apagar uma depois, o valor dela volta para este saldo.</div>}
+      {initial?.sincronizada && <div className="text-xs text-[#F1E9D8]/45 -mt-2 mb-4">Esta conta vem do banco: o saldo volta a ser o do extrato na próxima sincronização. O nome fica como você deixar.</div>}
+      {initial && !initial.sincronizada && <div className="text-xs text-[#F1E9D8]/45 -mt-2 mb-4">Isto ajusta o saldo da conta. As transações já lançadas continuam valendo: se apagar uma depois, o valor dela volta para este saldo.</div>}
       {error && <div className="text-xs text-[#E0847F] mb-3">{error}</div>}
       <BotoesModal onClose={onClose} onSalvar={submit} enviando={enviando} />
     </ModalShell>
@@ -62,7 +63,7 @@ function AccountRow({ conta, transacoes, cats, aberta, onAlternar, onEditar, onA
         <button onClick={onAlternar} aria-expanded={aberta} className="flex-1 min-w-0 flex items-center gap-3 text-left group">
           <div className="w-9 h-9 rounded-full bg-[#D4AF6A]/12 text-[#D4AF6A] flex items-center justify-center shrink-0"><Icon name="bank" className="w-4 h-4" /></div>
           <div className="flex-1 min-w-0">
-            <div className="text-sm font-medium truncate group-hover:text-[#D4AF6A] transition">{conta.nome}</div>
+            <div className="flex items-center gap-2 min-w-0"><span className="text-sm font-medium truncate group-hover:text-[#D4AF6A] transition">{conta.nome}</span>{conta.sincronizada && <SeloBanco titulo="Saldo e transações vêm da sincronização com o banco" />}</div>
             <div className="text-xs text-[#F1E9D8]/45 tabular-nums mt-0.5">
               Este mês: <span className="text-[#7FBFA0]">+{formatMoney(entMes)}</span> · <span className="text-[#E0847F]">-{formatMoney(saiMes)}</span>
             </div>
@@ -97,7 +98,7 @@ function AccountRow({ conta, transacoes, cats, aberta, onAlternar, onEditar, onA
               return (
                 <div key={t.id} className="flex items-center gap-3 px-3 py-2.5">
                   <div className="flex-1 min-w-0">
-                    <div className="text-sm truncate">{t.titulo}</div>
+                    <div className="flex items-center gap-2 min-w-0"><span className="text-sm truncate">{t.titulo}</span>{t.sincronizada && <SeloBanco />}</div>
                     <div className="flex items-center gap-1.5 text-xs text-[#F1E9D8]/45 mt-0.5"><span className="w-2 h-2 rounded-full shrink-0" style={{ background: cat.color }} />{cat.label} · {formatDate(t.data)}</div>
                   </div>
                   <div className="text-sm font-semibold tabular-nums shrink-0" style={{ color: ent ? "#7FBFA0" : "#E0847F" }}>{ent ? "+" : "-"}{formatMoney(t.valor)}</div>
@@ -115,7 +116,38 @@ function AccountRow({ conta, transacoes, cats, aberta, onAlternar, onEditar, onA
     </div>
   );
 }
-function ContasScreen({ contas, transacoes, categorias, onSaveConta, onDeleteConta, navegar }) {
+/* Faixa da sincronização com os bancos: botão, quando foi a última e avisos. */
+function quandoFoi(dataHora) {
+  const [d, h] = dataHora.split(" ");
+  const o = new Date(); o.setDate(o.getDate() - 1);
+  const ontem = o.getFullYear() + "-" + String(o.getMonth() + 1).padStart(2, "0") + "-" + String(o.getDate()).padStart(2, "0");
+  const dia = d === todayISO() ? "hoje" : d === ontem ? "ontem" : "em " + formatDate(d);
+  return dia + " às " + h.slice(0, 5);
+}
+function FaixaSincronizacao({ sincronizacao, onSincronizar }) {
+  const [enviando, enviar] = useEnvio();
+  const ultima = sincronizacao?.ultima;
+  const configurada = sincronizacao?.configurada;
+  return (
+    <div className="rounded-2xl border border-[#1E3D36] bg-[#12241F] p-4 flex flex-wrap items-center gap-3">
+      <div className="w-9 h-9 rounded-full bg-[#6FC2C6]/12 text-[#6FC2C6] flex items-center justify-center shrink-0"><Icon name="sync" className={"w-4 h-4" + (enviando ? " animate-spin" : "")} /></div>
+      <div className="flex-1 min-w-[200px]">
+        <div className="text-sm font-medium">Sincronização com os bancos</div>
+        <div className="text-xs text-[#F1E9D8]/50 mt-0.5">
+          {!configurada ? "Ainda não configurada. Crie o arquivo dados/pluggy.json (passo a passo no README)."
+            : enviando ? "Buscando contas, cartões e transações nos bancos…"
+            : ultima ? "Última: " + quandoFoi(ultima.quando) + " · " + ultima.novas + (ultima.novas === 1 ? " transação nova" : " transações novas")
+            : "Configurada. Clique em Sincronizar para trazer os dados pela primeira vez."}
+        </div>
+        {configurada && !enviando && ultima && ultima.avisos.map((a) => <div key={a} className="text-xs text-[#D4AF6A] mt-1">{a}</div>)}
+      </div>
+      <button onClick={() => enviar(onSincronizar)} disabled={enviando} className="inline-flex items-center gap-2 rounded-xl border border-[#6FC2C6]/40 text-[#6FC2C6] font-semibold text-sm px-4 py-2 hover:bg-[#6FC2C6]/10 transition disabled:opacity-50">
+        <Icon name="sync" className="w-4 h-4" strokeWidth={2.2} /> {enviando ? "Sincronizando…" : "Sincronizar"}
+      </button>
+    </div>
+  );
+}
+function ContasScreen({ contas, transacoes, categorias, sincronizacao, onSincronizar, onSaveConta, onDeleteConta, navegar }) {
   const [modal, setModal] = useState(null);
   const [aberta, setAberta] = useState(null); // id da conta com o extrato aberto
   const cats = catMap(categorias);
@@ -138,6 +170,7 @@ function ContasScreen({ contas, transacoes, categorias, onSaveConta, onDeleteCon
           <Icon name="plus" className="w-4 h-4" strokeWidth={2.2} /> Nova conta
         </button>
       </div>
+      <FaixaSincronizacao sincronizacao={sincronizacao} onSincronizar={onSincronizar} />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <Painel titulo="Saldo por conta" subtitulo="Quanto cada conta tem hoje e a fatia de cada uma no saldo positivo">
           <BarrasHorizontais itens={saldos} titulo="Saldo por conta" vazio="Cadastre uma conta para ver o gráfico." />

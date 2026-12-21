@@ -11,6 +11,7 @@ import math
 import re
 from datetime import date
 
+from . import sincronizacao
 from .banco import gravar_config, ler_config
 
 PRIORIDADES = ("Alta", "Média", "Baixa")
@@ -133,17 +134,21 @@ def _hoje():
 # ------------------------------------------------------------------- leitura
 def estado(con):
     """Tudo o que o painel precisa, no formato que o front-end já usa."""
-    contas = [dict(r) for r in con.execute("SELECT id, nome, saldo FROM contas ORDER BY id")]
+    contas = [dict(r) for r in con.execute(
+        "SELECT id, nome, saldo, externo_id IS NOT NULL AS sincronizada FROM contas ORDER BY id")]
     cartoes = [dict(r) for r in con.execute(
-        "SELECT id, nome, limite_total AS limiteTotal, limite_usado AS limiteUsado, fechamento, vencimento "
-        "FROM cartoes ORDER BY id")]
+        "SELECT id, nome, limite_total AS limiteTotal, limite_usado AS limiteUsado, fechamento, vencimento, "
+        "externo_id IS NOT NULL AS sincronizada FROM cartoes ORDER BY id")]
     categorias = [dict(r) for r in con.execute(
         "SELECT chave AS key, nome AS label, cor AS color, limite_mensal AS limiteMensal "
         "FROM categorias WHERE tipo = 'expense' ORDER BY rowid")]
     transacoes = [dict(r) for r in con.execute(
         "SELECT id, titulo, data, categoria, tipo, valor, "
         "CASE WHEN conta_id IS NOT NULL THEN 'conta' ELSE 'cartao' END AS origemTipo, "
-        "COALESCE(conta_id, cartao_id) AS origemId FROM transacoes ORDER BY data, id")]
+        "COALESCE(conta_id, cartao_id) AS origemId, externo_id IS NOT NULL AS sincronizada "
+        "FROM transacoes ORDER BY data, id")]
+    for item in contas + cartoes + transacoes:
+        item["sincronizada"] = bool(item["sincronizada"])
     metas = [dict(r) for r in con.execute(
         "SELECT id, titulo, valor_alvo AS valorAlvo, valor_atual AS valorAtual, categoria, "
         "data_limite AS dataLimite, prioridade FROM metas ORDER BY id")]
@@ -165,6 +170,7 @@ def estado(con):
         "contas": contas, "cartoes": cartoes, "categorias": categorias, "transacoes": transacoes,
         "metas": metas, "comprasPlanejadas": planejadas, "comprasRapidas": rapidas,
         "precisaMigrarLocalStorage": ler_config(con, "migrado_localstorage") is None,
+        "sincronizacao": sincronizacao.situacao(con),
     }
 
 
@@ -245,7 +251,12 @@ def _ler_transacao(dados):
 
 
 def _aplicar_no_saldo(con, tx, fator):
-    """fator = +1 ao lançar a transação, -1 ao desfazer (editar ou apagar)."""
+    """fator = +1 ao lançar a transação, -1 ao desfazer (editar ou apagar).
+
+    Transação vinda do banco (externo_id) não mexe em nada: o saldo e o limite
+    usado dessas contas/cartões já vêm prontos do banco na sincronização."""
+    if tx.get("externo_id"):
+        return
     if tx["conta_id"] is not None:
         delta = tx["valor"] if tx["tipo"] == "income" else -tx["valor"]
         cur = con.execute("UPDATE contas SET saldo = round(saldo + ?, 2) WHERE id = ?", (delta * fator, tx["conta_id"]))
@@ -274,9 +285,15 @@ def atualizar_transacao(con, id_, dados):
     antiga = con.execute("SELECT * FROM transacoes WHERE id = ?", (id_,)).fetchone()
     if antiga is None:
         raise ErroDeNegocio("Transação não encontrada.", 404)
+    antiga = dict(antiga)
     nova = _ler_transacao(dados)
     _categoria(con, nova["categoria"], nova["tipo"])
-    _aplicar_no_saldo(con, dict(antiga), -1)
+    if antiga["externo_id"]:
+        # Veio do banco: valor, data, tipo e conta são o que o banco diz. Só título e categoria mudam.
+        if any(nova[c] != antiga[c] for c in ("data", "tipo", "conta_id", "cartao_id")) or abs(nova["valor"] - antiga["valor"]) > 0.001:
+            raise ErroDeNegocio("Transação que veio do banco só pode mudar título e categoria.")
+        nova["externo_id"] = antiga["externo_id"]
+    _aplicar_no_saldo(con, antiga, -1)
     _aplicar_no_saldo(con, nova, +1)
     con.execute(
         "UPDATE transacoes SET titulo = :titulo, data = :data, categoria = :categoria, tipo = :tipo, "
@@ -289,6 +306,9 @@ def apagar_transacao(con, id_):
     if antiga is None:
         raise ErroDeNegocio("Transação não encontrada.", 404)
     _aplicar_no_saldo(con, dict(antiga), -1)
+    if antiga["externo_id"]:
+        # para a próxima sincronização não trazer de volta
+        con.execute("INSERT OR IGNORE INTO transacoes_ignoradas (externo_id) VALUES (?)", (antiga["externo_id"],))
     con.execute("DELETE FROM transacoes WHERE id = ?", (id_,))
 
 

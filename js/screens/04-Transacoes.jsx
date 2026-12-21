@@ -130,7 +130,7 @@ function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransa
           return (
             <div key={t.id} className="flex items-center gap-3 px-3 py-3 hover:bg-white/[0.02] transition">
               <div className="flex-1 min-w-0">
-                <div className="text-sm truncate">{t.titulo}</div>
+                <div className="flex items-center gap-2 min-w-0"><span className="text-sm truncate">{t.titulo}</span>{t.sincronizada && <SeloBanco />}</div>
                 <div className="flex items-center gap-2 mt-1 flex-wrap text-xs text-[#F1E9D8]/50">
                   <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: cat.color }} />{cat.label}</span>
                   <span>· {formatDate(t.data)}</span><span>· {originName(t)}</span>
