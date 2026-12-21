@@ -67,7 +67,9 @@ backend/rotas.py            servidor HTTP: rotas /api/... e arquivos do site
 backend/pluggy.py           busca contas, cartões e transações na API da Pluggy (Open Finance)
 backend/sincronizacao.py    grava no banco o que veio da Pluggy (sem duplicar) e mapeia as categorias
 backend/pluggy.exemplo.json modelo do arquivo de credenciais dados/pluggy.json
-api/                        API v2: FastAPI (main.py), modelos SQLAlchemy, validação Pydantic, regras (servicos.py)
+api/                        API v2: FastAPI (main.py), modelos SQLAlchemy, validação Pydantic, regras (servicos.py),
+                            login do MODO=demo (autenticacao.py, limites.py, dados_demo.py)
+Dockerfile, docker-compose.yml  API v2 em MODO=demo + PostgreSQL (docker compose up)
 migrations/                 migrações do Alembic da v2 (alembic.ini na raiz)
 scripts/migrar_banco_v1.py  converte um banco da v1 para a v2 (sempre numa cópia)
 dados/meu-dinheiro.db       o banco (criado na 1ª execução, fora do Git)
@@ -87,7 +89,7 @@ js/data/demo.js             modo demonstração: as regras da API v2 em JS sobre
 js/data/demo-dados.js       esquema SQL e dados fictícios da demonstração (gerado por scripts/gerar_demo.py)
 js/data/api.js              camada de dados: dois adaptadores (servidor ou navegador) com a mesma interface
 js/components/...           Field, ProgressBar, Toast, ModalShell, OrigemSelect, CampoValor, CampoData,
-                            Sidebar, TopBar, TransactionModal
+                            Sidebar, TopBar, TransactionModal, TelaEntrar (login do MODO=demo)
 js/components/graficos.jsx  gráficos das telas (colunas, linha, barras, barra dividida, anel), em HTML/SVG sem biblioteca
 js/screens/01..08           uma tela por arquivo
 js/app.jsx                  componente App: carrega o estado do servidor e chama a API
@@ -159,6 +161,54 @@ Faça isso só quando quiser, e sempre numa cópia:
 O script abre a origem só para leitura, nunca sobrescreve o destino e mostra o
 que precisou ajustar (por exemplo, meta com valor guardado sem aporte vira um
 aporte "sem conta"). Para desfazer, apague o arquivo novo: a origem não muda.
+
+## Login e visitante (API v2 em MODO=demo)
+
+A API v2 tem dois modos, escolhidos pela variável `MODO` (no `.env` ou no ambiente):
+
+| | `MODO=local` (padrão) | `MODO=demo` |
+|---|---|---|
+| Para quê | o seu uso pessoal | mostrar o projeto com servidor de verdade |
+| Usuários | um só (o "local"), sem login | cada pessoa com email e senha, ou visitante |
+| Onde escuta | só `localhost` | o que `HOSTS_PERMITIDOS` disser (no Docker, `localhost:8000`) |
+| Sincronização | Pluggy, com `dados/pluggy.json` | "Banco Exemplo" inventado (a Pluggy nunca é chamada) |
+| Proteções a mais | | limite de pedidos por IP, CORS só para `CORS_ORIGENS` |
+
+![Entrar como visitante e criar conta](docs/login-visitante.gif)
+
+No `MODO=demo`:
+
+- Toda rota `/api` pede o cabeçalho `Authorization: Bearer <token>` e só enxerga os
+  dados do dono do token. Um id de outra pessoa responde como se não existisse (404).
+  As tabelas têm `usuario_id` (migração `0002`), e categorias, configuração e o id
+  da sincronização são separados por usuário.
+- **Criar conta** (`POST /api/auth/cadastro`) e **Entrar** (`POST /api/auth/entrar`):
+  senha com argon2id (nunca em texto), token JWT de `JWT_MINUTOS` (60). Email ou senha
+  errados dão a mesma resposta, para não revelar quem tem conta.
+- **Entrar como visitante** (`POST /api/auth/visitante`): cria um usuário sem cadastro,
+  com os mesmos dados fictícios da demo do navegador (trazidos para o mês atual), que
+  vale 24 horas. A cada 30 minutos a API apaga os visitantes vencidos e, junto, tudo
+  o que eles criaram. Há um teto de 200 visitantes ativos.
+- Limites por IP: 240 pedidos por minuto nas rotas `/api`, 10 tentativas de entrar por
+  minuto e 10 visitantes por hora (resposta 429 com `Retry-After`).
+- `JWT_SEGREDO` é obrigatório e fica só no `.env`: sem ele (ou com o valor de exemplo)
+  a API não sobe.
+
+### Subir com Docker (API + PostgreSQL)
+
+```
+cp .env.example .env        # no Windows: copy .env.example .env
+# edite o .env: troque JWT_SEGREDO (py -c "import secrets; print(secrets.token_urlsafe(48))") e POSTGRES_SENHA
+docker compose up
+```
+
+Abra http://localhost:8000 (a documentação da API fica em http://localhost:8000/docs,
+com o botão **Authorize** para colar o token). O compose sobe um PostgreSQL 16 e a
+API em `MODO=demo`, só para este computador (`127.0.0.1:8000`). Os dados ficam no
+volume `banco` do Docker; `docker compose down -v` apaga tudo. A imagem não leva
+`dados/` nem `.env` (veja `.dockerignore`), e o seu uso pessoal não muda.
+
+Sem Docker, o mesmo modo roda direto: `MODO=demo` e `JWT_SEGREDO` no `.env` e `py -m api`.
 
 ## Sincronizar com os bancos (Pluggy / Open Finance)
 
@@ -267,6 +317,8 @@ py -m pytest --cov=backend --cov=scripts    # com cobertura
 | `test_paridade_demo.py` | roda `paridade-demo.mjs`: a demo do navegador responde igual à API v2 (precisa de Node e sql.js; marcado como lento) |
 | `test_demo_dados.py` | os dados da demo estão em dia com o seed, as datas deslocadas continuam coerentes e o banco abre no sql.js |
 | `test_migracao_v1_v2.py` | script de migração do banco antigo e Alembic subindo e descendo |
+| `test_migracao_0002.py` | migração multiusuário: leva tudo para o usuário local, volta igual, preserva os ids e bate com os modelos |
+| `test_autenticacao.py` | MODO=demo: login, token vencido ou falso, isolamento entre usuários, visitante e limpeza, limites, CORS |
 | `test_sincronizacao.py` | gravação da sincronização com os bancos nas duas versões |
 
 Para rodar a v2 também no PostgreSQL, aponte `MD_TESTE_POSTGRES` para um banco de
