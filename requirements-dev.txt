@@ -1,0 +1,4 @@
+# Só para desenvolvimento e testes. O app em si usa apenas a biblioteca padrão do Python.
+pytest>=8,<10
+pytest-cov>=5
+Faker>=30
