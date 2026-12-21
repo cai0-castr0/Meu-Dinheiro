@@ -58,7 +58,8 @@ const api = {
   apagarTransacao: (id) => apiRequest("DELETE", "/transacoes/" + id),
 
   salvarMeta: (m) => (m.id ? apiRequest("PUT", "/metas/" + m.id, m) : apiRequest("POST", "/metas", m)),
-  apagarMeta: (id) => apiRequest("DELETE", "/metas/" + id),
+  // confirmar: a tela já pediu confirmação no botão; a API v2 exige isso quando a meta tem dinheiro guardado
+  apagarMeta: (id) => apiRequest("DELETE", "/metas/" + id, { confirmar: true }),
   aportarMeta: (id, valor, contaId) => apiRequest("POST", "/metas/" + id + "/aportes", { valor, contaId }),
 
   salvarPlanejada: (p) => (p.id ? apiRequest("PUT", "/compras-planejadas/" + p.id, p) : apiRequest("POST", "/compras-planejadas", p)),
