@@ -169,3 +169,14 @@ function CampoData({ valor, onChange, className = INPUT_CLS }) {
     </div>
   );
 }
+/* Aviso do modo demonstração, no topo de todas as telas. */
+function FaixaDemo({ onRestaurar }) {
+  const [enviando, enviar] = useEnvio();
+  return (
+    <div className="mb-5 rounded-xl border border-[#D4AF6A]/30 bg-[#D4AF6A]/[0.07] px-4 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
+      <span className="rounded-md bg-[#D4AF6A] text-[#0D1917] font-bold uppercase tracking-wide px-1.5 py-0.5 text-[10px]">Demo</span>
+      <span className="flex-1 min-w-[220px] text-[#F1E9D8]/75">Demonstração com dados fictícios. Pode mexer à vontade: o que você muda fica só neste navegador.</span>
+      <button onClick={() => enviar(onRestaurar)} disabled={enviando} className="font-semibold text-[#D4AF6A] hover:underline disabled:opacity-50">{enviando ? "Restaurando…" : "Restaurar dados de exemplo"}</button>
+    </div>
+  );
+}

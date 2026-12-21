@@ -1,0 +1,214 @@
+// Teste no navegador (Chrome sem janela, via Playwright): abre o painel de verdade,
+// clica pelas 8 telas e faz as ações principais, no modo pessoal (servidor Python)
+// e no modo demonstração (como no GitHub Pages: só arquivos, sem servidor).
+//
+// Uso:  npm i playwright-core   e depois   node testes/e2e-navegador.mjs
+// Variáveis: CHROME=caminho do Chrome; LIBS=pasta node_modules com react, react-dom e
+// @babel/standalone (sem internet, o teste serve essas bibliotecas localmente).
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+
+const AQUI = path.dirname(fileURLToPath(import.meta.url));
+const RAIZ = path.join(AQUI, "..");
+const LIBS = process.env.LIBS || path.join(RAIZ, "node_modules");
+const require = createRequire(path.join(LIBS, "x.js"));
+const { chromium } = require("playwright-core");
+const CHROME = process.env.CHROME || ["/usr/bin/google-chrome", "C:/Program Files/Google/Chrome/Application/chrome.exe"].find(existsSync);
+const PYTHON = process.env.PYTHON || (process.platform === "win32" ? "py" : "python3");
+
+const resultados = [];
+let falhas = 0;
+async function passo(nome, fn) {
+  const t0 = Date.now();
+  try { await fn(); resultados.push(["ok", nome, Date.now() - t0]); }
+  catch (e) { falhas++; resultados.push(["FALHOU", nome + " — " + String(e.message).split("\n")[0], Date.now() - t0]); }
+}
+const esperar = (cond, msg) => { if (!cond) throw new Error(msg); };
+
+function subir(cmd, args, palavra) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args, { cwd: RAIZ, stdio: ["ignore", "pipe", "pipe"] });
+    const ok = (d) => { if (String(d).includes(palavra)) resolve(p); };
+    p.stdout.on("data", ok); p.stderr.on("data", ok);
+    p.on("exit", (c) => reject(new Error(cmd + " saiu com " + c)));
+    setTimeout(() => resolve(p), 4000);
+  });
+}
+
+// Bibliotecas dos CDNs servidas localmente (o teste não depende de internet).
+const CDN = {
+  "react.production.min.js": "react/umd/react.production.min.js",
+  "react-dom.production.min.js": "react-dom/umd/react-dom.production.min.js",
+  "babel.min.js": "@babel/standalone/babel.min.js",
+};
+async function prepararPagina(contexto) {
+  const pagina = await contexto.newPage();
+  const erros = [];
+  pagina.on("pageerror", (e) => erros.push(String(e)));
+  pagina.on("console", (m) => { if (m.type() === "error" && !/favicon|ERR_|Failed to load resource/.test(m.text())) erros.push(m.text()); });
+  await pagina.route(/cdnjs\.cloudflare\.com|cdn\.tailwindcss\.com|fonts\.(googleapis|gstatic)\.com/, (rota) => {
+    const nome = Object.keys(CDN).find((n) => rota.request().url().endsWith(n));
+    if (nome) return rota.fulfill({ contentType: "text/javascript", body: readFileSync(path.join(LIBS, CDN[nome])) });
+    if (rota.request().url().includes("tailwind") && process.env.TAILWIND_CSS) // CSS gerado pelo Tailwind 3 a partir das mesmas classes
+      return rota.fulfill({ contentType: "text/javascript", body: `document.head.insertAdjacentHTML("afterbegin", ${JSON.stringify("<style>" + readFileSync(process.env.TAILWIND_CSS, "utf8") + "</style>")});` });
+    return rota.fulfill({ contentType: rota.request().url().includes("tailwind") ? "text/javascript" : "text/css", body: "" });
+  });
+  return { pagina, erros };
+}
+const TELAS = ["Visão geral", "Contas bancárias", "Cartões de crédito", "Transações", "Orçamento", "Metas financeiras", "Compras planejadas", "Lista rápida"];
+
+async function percorrerTelas(pagina) {
+  for (const tela of TELAS) {
+    await pagina.locator("nav button", { hasText: tela }).click();
+    await pagina.locator(".titulo-anim", { hasText: tela }).waitFor({ timeout: 5000 });
+    esperar(!(await pagina.getByText("Esta tela encontrou um erro").count()), "a tela " + tela + " quebrou");
+  }
+}
+async function novaTransacao(pagina, titulo, valor) {
+  await pagina.locator("nav button", { hasText: "Transações" }).click();
+  await pagina.getByRole("button", { name: "Nova transação" }).click();
+  const modal = pagina.getByRole("dialog");
+  await modal.locator("input").first().fill(titulo);
+  await modal.getByPlaceholder("0,00").fill(valor);
+  const salvar = modal.getByRole("button", { name: "Salvar" });
+  await salvar.dblclick(); // clique duplo rápido: não pode lançar duas vezes
+  await pagina.getByText("Transação adicionada.").waitFor({ timeout: 5000 });
+}
+
+const navegador = await chromium.launch({ executablePath: CHROME, args: ["--host-resolver-rules=MAP caio-demo.github.io 127.0.0.1:8098"] });
+
+// ------------------------------------------------------------------ modo pessoal
+const servidor = await subir(PYTHON, [path.join("testes", "servidor_teste.py"), "8099"], "pronto");
+await passo("Modo pessoal: abre sem erros e percorre as 8 telas", async () => {
+  const ctx = await navegador.newContext();
+  const { pagina, erros } = await prepararPagina(ctx);
+  await pagina.goto("http://localhost:8099/");
+  await pagina.locator(".titulo-anim", { hasText: "Visão geral" }).waitFor({ timeout: 15000 });
+  esperar(!(await pagina.getByText("Demonstração com dados fictícios").count()), "faixa de demo apareceu no modo pessoal");
+  await percorrerTelas(pagina);
+  esperar(erros.length === 0, "erros no console: " + erros.join(" | "));
+  await ctx.close();
+});
+await passo("Modo pessoal: lançar transação grava no SQLite uma vez só (clique duplo)", async () => {
+  const ctx = await navegador.newContext();
+  const { pagina } = await prepararPagina(ctx);
+  await pagina.goto("http://localhost:8099/");
+  await pagina.locator(".titulo-anim").first().waitFor({ timeout: 15000 });
+  await novaTransacao(pagina, "Teste navegador pessoal", "12,34");
+  const estado = await (await ctx.request.get("http://localhost:8099/api/estado")).json();
+  const achadas = estado.transacoes.filter((t) => t.titulo === "Teste navegador pessoal");
+  esperar(achadas.length === 1 && achadas[0].valor === 12.34, "esperava 1 transação de 12,34; veio " + JSON.stringify(achadas));
+  await ctx.close();
+});
+await passo("Modo pessoal: sem exportar nem importar na interface", async () => {
+  const ctx = await navegador.newContext();
+  const { pagina } = await prepararPagina(ctx);
+  await pagina.goto("http://localhost:8099/");
+  await pagina.locator(".titulo-anim").first().waitFor({ timeout: 15000 });
+  for (const tela of TELAS) {
+    await pagina.locator("nav button", { hasText: tela }).click();
+    const texto = (await pagina.locator("body").innerText()).toLowerCase();
+    esperar(!/exportar|importar|\.sql\b|baixar dados/.test(texto), "achei exportar/importar na tela " + tela);
+  }
+  await ctx.close();
+});
+servidor.kill();
+await passo("Modo pessoal: servidor desligado mostra a tela de ajuda", async () => {
+  const estatico = await subir(PYTHON, ["-m", "http.server", "8097", "--bind", "127.0.0.1"], "Serving");
+  const ctx = await navegador.newContext();
+  const { pagina } = await prepararPagina(ctx);
+  await pagina.goto("http://localhost:8097/");
+  await pagina.getByText("Não foi possível falar com o servidor").waitFor({ timeout: 15000 });
+  await ctx.close();
+  estatico.kill();
+});
+
+// --------------------------------------------- modo demonstração (como no GitHub Pages)
+const pages = await subir(PYTHON, ["-m", "http.server", "8098", "--bind", "127.0.0.1"], "Serving");
+const URL_DEMO = "http://caio-demo.github.io/";
+await passo("Demo: abre só com arquivos estáticos, mostra a faixa e percorre as 8 telas", async () => {
+  const ctx = await navegador.newContext();
+  const { pagina, erros } = await prepararPagina(ctx);
+  await pagina.goto(URL_DEMO);
+  await pagina.getByText("Demonstração com dados fictícios").waitFor({ timeout: 15000 });
+  await percorrerTelas(pagina);
+  esperar(erros.length === 0, "erros no console: " + erros.join(" | "));
+  await ctx.close();
+});
+await passo("Demo: o que muda fica salvo no navegador e 'Restaurar' volta ao começo", async () => {
+  const ctx = await navegador.newContext();
+  const { pagina } = await prepararPagina(ctx);
+  await pagina.goto(URL_DEMO);
+  await pagina.getByText("Demonstração com dados fictícios").waitFor({ timeout: 15000 });
+  await novaTransacao(pagina, "Compra da demonstração", "99,90");
+  await pagina.reload();
+  await pagina.locator("nav button", { hasText: "Transações" }).click();
+  await pagina.getByText("Compra da demonstração").first().waitFor({ timeout: 5000 });
+  await pagina.getByRole("button", { name: "Restaurar dados de exemplo" }).click();
+  await pagina.getByText("Dados de exemplo restaurados.").waitFor({ timeout: 5000 });
+  esperar((await pagina.getByText("Compra da demonstração").count()) === 0, "a transação continuou depois de restaurar");
+  await ctx.close();
+});
+await passo("Demo: sincronização com o banco fictício entra uma vez só", async () => {
+  const ctx = await navegador.newContext();
+  const { pagina } = await prepararPagina(ctx);
+  await pagina.goto(URL_DEMO);
+  await pagina.locator("nav button", { hasText: "Contas bancárias" }).click();
+  await pagina.getByRole("button", { name: "Sincronizar" }).click();
+  await pagina.getByText(/Sincronizado\. \d+ transaç(ão|ões) novas?\./).waitFor({ timeout: 8000 });
+  await pagina.getByText("Banco Exemplo · Conta corrente").first().waitFor();
+  await pagina.getByRole("button", { name: "Sincronizar" }).click();
+  await pagina.getByText("Sincronizado. Nenhuma transação nova.").waitFor({ timeout: 8000 });
+  await ctx.close();
+});
+await passo("Demo: nenhum pedido sai para /api nem para outro site além das bibliotecas", async () => {
+  const ctx = await navegador.newContext();
+  const { pagina } = await prepararPagina(ctx);
+  const pedidos = [];
+  pagina.on("request", (r) => pedidos.push(r.url()));
+  await pagina.goto(URL_DEMO);
+  await pagina.getByText("Demonstração com dados fictícios").waitFor({ timeout: 15000 });
+  await novaTransacao(pagina, "Rede", "1,00");
+  const estranhos = pedidos.filter((u) => u.includes("/api/") || !/caio-demo\.github\.io|cdnjs\.cloudflare\.com|cdn\.tailwindcss\.com|fonts\.(googleapis|gstatic)\.com|^data:/.test(u));
+  esperar(estranhos.length === 0, "pedidos inesperados: " + estranhos.join(", "));
+  await ctx.close();
+});
+await passo("Demo: celular (390 px) abre o menu e troca de tela", async () => {
+  const ctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const { pagina, erros } = await prepararPagina(ctx);
+  await pagina.goto(URL_DEMO);
+  await pagina.getByText("Demonstração com dados fictícios").waitFor({ timeout: 15000 });
+  await pagina.getByRole("button", { name: "Abrir menu" }).click();
+  await pagina.locator("nav button", { hasText: "Metas financeiras" }).click();
+  await pagina.locator(".titulo-anim", { hasText: "Metas financeiras" }).waitFor();
+  const largura = await pagina.evaluate(() => document.documentElement.scrollWidth);
+  esperar(largura <= 392, "a página ficou mais larga que a tela: " + largura + "px");
+  esperar(erros.length === 0, "erros no console: " + erros.join(" | "));
+  await ctx.close();
+});
+if (process.env.FOTOS) await passo("Demo: fotos de todas as telas (computador e celular) em " + process.env.FOTOS, async () => {
+  for (const [nome, viewport] of [["pc", { width: 1366, height: 900 }], ["celular", { width: 390, height: 844 }]]) {
+    const ctx = await navegador.newContext({ viewport, deviceScaleFactor: 1 });
+    const { pagina } = await prepararPagina(ctx);
+    await pagina.goto(URL_DEMO);
+    await pagina.getByText("Demonstração com dados fictícios").waitFor({ timeout: 15000 });
+    for (const [i, tela] of TELAS.entries()) {
+      if (nome === "celular") await pagina.getByRole("button", { name: "Abrir menu" }).click();
+      await pagina.locator("nav button", { hasText: tela }).click();
+      await pagina.waitForTimeout(900);
+      const largura = await pagina.evaluate(() => document.documentElement.scrollWidth);
+      esperar(largura <= viewport.width + 2, `${tela} (${nome}) ficou mais larga que a tela: ${largura}px`);
+      await pagina.screenshot({ path: path.join(process.env.FOTOS, `${nome}-${i + 1}.png`), fullPage: true });
+    }
+    await ctx.close();
+  }
+});
+pages.kill();
+await navegador.close();
+
+for (const [s, n, ms] of resultados) console.log(`${s.padEnd(7)} ${n} (${ms} ms)`);
+console.log(`\n${resultados.length - falhas} de ${resultados.length} passaram.`);
+process.exit(falhas ? 1 : 0);

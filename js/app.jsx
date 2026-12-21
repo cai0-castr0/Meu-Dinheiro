@@ -98,6 +98,9 @@ function App() {
     }, "Lista finalizada — transação lançada no extrato.");
   };
 
+  /* Modo demonstração: volta tudo aos dados fictícios do começo. */
+  const handleRestaurarDemo = () => executar(async () => { Demo.restaurar(); }, "Dados de exemplo restaurados.");
+
   const currentTab = TABS.find((t) => t.key === activeTab);
   /* Troca de tela: volta ao topo e deixa a animação de entrada (css/styles.css) cuidar do resto.
      filtro (opcional) só vale para Transações: { tipo, periodo, categoria, origem }. */
@@ -128,6 +131,7 @@ function App() {
     <div className="min-h-screen flex">
       <Sidebar active={activeTab} onSelect={trocarTela} open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6">
+        {MODO_DEMO && <FaixaDemo onRestaurar={handleRestaurarDemo} />}
         <TopBar title={currentTab.label} onMenuClick={() => setSidebarOpen(true)} acao={botaoNovaTransacao} />
         <ErrorBoundary chave={activeTab}>
         {/* a chave inclui o filtro: vir de outro atalho com outro filtro recria a tela de Transações */}

@@ -59,17 +59,17 @@ function AccountRow({ conta, transacoes, cats, aberta, onAlternar, onEditar, onA
   );
   return (
     <div>
-      <div className="flex items-center gap-3 p-4">
+      <div className="flex items-center gap-2 sm:gap-3 p-3 sm:p-4">
         <button onClick={onAlternar} aria-expanded={aberta} className="flex-1 min-w-0 flex items-center gap-3 text-left group">
-          <div className="w-9 h-9 rounded-full bg-[#D4AF6A]/12 text-[#D4AF6A] flex items-center justify-center shrink-0"><Icon name="bank" className="w-4 h-4" /></div>
+          <div className="hidden sm:flex w-9 h-9 rounded-full bg-[#D4AF6A]/12 text-[#D4AF6A] items-center justify-center shrink-0"><Icon name="bank" className="w-4 h-4" /></div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 min-w-0"><span className="text-sm font-medium truncate group-hover:text-[#D4AF6A] transition">{conta.nome}</span>{conta.sincronizada && <SeloBanco titulo="Saldo e transações vêm da sincronização com o banco" />}</div>
-            <div className="text-xs text-[#F1E9D8]/45 tabular-nums mt-0.5">
-              Este mês: <span className="text-[#7FBFA0]">+{formatMoney(entMes)}</span> · <span className="text-[#E0847F]">-{formatMoney(saiMes)}</span>
+            <div className="text-xs text-[#F1E9D8]/45 tabular-nums mt-0.5 truncate">
+              <span className="hidden sm:inline">Este mês: </span> <span className="text-[#7FBFA0]">+{formatMoney(entMes)}</span> · <span className="text-[#E0847F]">-{formatMoney(saiMes)}</span>
             </div>
           </div>
-          <div className="text-sm font-semibold tabular-nums" style={{ color: conta.saldo >= 0 ? "#7FBFA0" : "#E0847F" }}>{formatMoney(conta.saldo)}</div>
-          <Icon name="chevronDown" className={"w-4 h-4 text-[#F1E9D8]/40 transition-transform duration-300 " + (aberta ? "rotate-180" : "")} />
+          <div className="text-sm font-semibold tabular-nums shrink-0" style={{ color: conta.saldo >= 0 ? "#7FBFA0" : "#E0847F" }}>{formatMoney(conta.saldo)}</div>
+          <Icon name="chevronDown" className={"w-4 h-4 shrink-0 text-[#F1E9D8]/40 transition-transform duration-300 " + (aberta ? "rotate-180" : "")} />
         </button>
         <button onClick={onEditar} aria-label="Editar conta" className="text-[#F1E9D8]/40 hover:text-[#D4AF6A] transition p-1"><Icon name="pencil" className="w-4 h-4" /></button>
         <DeleteButton onConfirm={onApagar} />
@@ -140,6 +140,7 @@ function FaixaSincronizacao({ sincronizacao, onSincronizar }) {
             : "Configurada. Clique em Sincronizar para trazer os dados pela primeira vez."}
         </div>
         {configurada && !enviando && ultima && ultima.avisos.map((a) => <div key={a} className="text-xs text-[#D4AF6A] mt-1">{a}</div>)}
+        {MODO_DEMO && <div className="text-xs text-[#F1E9D8]/40 mt-1">Na demonstração, os dados vêm de um banco fictício (Banco Exemplo). Na versão pessoal, vêm dos seus bancos pelo Open Finance.</div>}
       </div>
       <button onClick={() => enviar(onSincronizar)} disabled={enviando} className="inline-flex items-center gap-2 rounded-xl border border-[#6FC2C6]/40 text-[#6FC2C6] font-semibold text-sm px-4 py-2 hover:bg-[#6FC2C6]/10 transition disabled:opacity-50">
         <Icon name="sync" className="w-4 h-4" strokeWidth={2.2} /> {enviando ? "Sincronizando…" : "Sincronizar"}

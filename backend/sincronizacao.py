@@ -22,6 +22,8 @@ DIAS_DE_FOLGA = 15  # cada sincronização relê os últimos 15 dias (o banco à
 # A Pluggy manda 'category' (nome em inglês, o mais específico) e 'categoryId'
 # (8 dígitos; os 2 primeiros são a categoria principal). Primeiro tenta pelo nome,
 # depois pelo prefixo do id. O que não casar vai para "Outros" (dá para mudar depois).
+# Os prefixos seguem a ordem da árvore de categorias da Pluggy (01 Income ... 21 Leisure);
+# 05 (Transfers) e 19 (Transportation) estão confirmados na documentação.
 PULAR = "pular"
 POR_NOME = {
     "credit card payment": PULAR,
@@ -51,6 +53,7 @@ POR_PREFIXO = {
     "17": "moradia",     # Housing
     "18": "saude",       # Healthcare
     "19": "transporte",  # Transportation
+    "21": "lazer",       # Leisure
 }
 PADRAO = {"income": "outros_r", "expense": "outros"}
 
@@ -124,11 +127,15 @@ def gravar(con, coletado):
         cartao_id = cartoes.get(t["externoOrigem"]) if t["origem"] == "cartao" else None
         if conta_id is None and cartao_id is None:
             continue
-        cur = con.execute(
-            "INSERT OR IGNORE INTO transacoes (titulo, data, categoria, tipo, valor, conta_id, cartao_id, externo_id) "
+        # já existe: pula. (Um INSERT OR IGNORE faria o mesmo, mas gastaria um id a cada
+        # sincronização: o AUTOINCREMENT do SQLite não reaproveita o id de um insert ignorado.)
+        if _id_por_externo(con, "transacoes", t["externoId"]) is not None:
+            continue
+        con.execute(
+            "INSERT INTO transacoes (titulo, data, categoria, tipo, valor, conta_id, cartao_id, externo_id) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (t["titulo"], t["data"], categoria, t["tipo"], t["valor"], conta_id, cartao_id, t["externoId"]))
-        novas += cur.rowcount
+        novas += 1
 
     agora = datetime.now()
     avisos = "\n".join(coletado.get("avisos") or []) or None

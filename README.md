@@ -2,7 +2,20 @@
 
 Painel pessoal de finanças em HTML, CSS e JavaScript (React via CDN), com os
 dados guardados num banco **SQLite** de verdade, servido por um back-end
-pequeno em **Python** (só biblioteca padrão, nada para instalar).
+pequeno em **Python** (só biblioteca padrão, nada para instalar). Sincroniza
+contas, cartões e transações com os bancos pelo Open Finance (Pluggy).
+
+**Demonstração online:** https://cai0-castr0.github.io/Meu-Dinheiro/ — roda no
+navegador, sem servidor, com dados fictícios (veja [Modo demonstração](#modo-demonstração)).
+
+<p>
+  <img src="docs/captura-computador.png" alt="Visão geral do painel no computador" width="72%">
+  <img src="docs/captura-celular.png" alt="Visão geral do painel no celular" width="24%">
+</p>
+
+Telas: Visão geral, Contas bancárias (com extrato e sincronização), Cartões de
+crédito, Transações (filtros e gráficos), Orçamento por categoria, Metas
+financeiras (com aportes), Compras planejadas e Lista rápida de mercado.
 
 ## Como abrir
 
@@ -54,6 +67,8 @@ backend/sincronizacao.py    grava no banco o que veio da Pluggy (sem duplicar) e
 backend/pluggy.exemplo.json modelo do arquivo de credenciais dados/pluggy.json
 dados/meu-dinheiro.db       o banco (criado na 1ª execução, fora do Git)
 dados/pluggy.json           suas credenciais da Pluggy (você cria; fora do Git)
+testes/                     testes automáticos e o relatório do teste de estresse
+docs/                       capturas de tela usadas neste README
 
 index.html                  página principal: carrega bibliotecas, CSS e scripts na ordem
 css/styles.css              estilos globais
@@ -61,6 +76,7 @@ js/core/icones.jsx          hooks do React (useState etc.), ícones SVG e <Icon>
 js/core/categorias.js       categorias de receita, catMap, priorityStyle
 js/core/helpers.js          formatMoney, formatDate, todayISO, isCurrentMonth, monthLabel,
                             parseValor (aceita vírgula), valorParaCampo, isoParaBR/brParaISO (datas DD/MM/AAAA)
+js/data/demo.js             modo demonstração: as regras do backend em JS e os dados fictícios
 js/data/api.js              chamadas à API (fetch) e migração do localStorage antigo
 js/components/...           Field, ProgressBar, Toast, ModalShell, OrigemSelect, CampoValor, CampoData,
                             Sidebar, TopBar, TransactionModal
@@ -128,6 +144,38 @@ caminho gratuito é o conector **Meu Pluggy**, para usar com as suas próprias c
   acontecer o painel avisa para renovar em meu.pluggy.ai.
 - O `clientSecret` fica só em `dados/pluggy.json`: o navegador nunca recebe a
   credencial e a pasta `dados/` não é servida nem vai para o Git.
+
+## Modo demonstração
+
+A versão publicada no GitHub Pages não tem servidor. Quando o painel abre num
+endereço `*.github.io` (ou em qualquer endereço com `?demo=1`, por exemplo
+http://localhost:8080/?demo=1), ele entra no modo demonstração:
+
+- `js/data/demo.js` responde às mesmas chamadas da API no próprio navegador,
+  com as **mesmas regras e mensagens de erro** do `backend/repositorio.py` e do
+  `backend/sincronizacao.py`, sobre tabelas guardadas na memória.
+- Os dados são fictícios e gerados com datas relativas ao dia em que a página
+  abre (seis meses de movimento até hoje), para os gráficos sempre terem o que mostrar.
+- O que o visitante muda fica só no navegador dele (localStorage). A faixa
+  "Demo" no topo tem o botão **Restaurar dados de exemplo**.
+- A sincronização usa um "Banco Exemplo" inventado: nada sai do navegador.
+- Nenhum dado real, banco SQLite ou credencial vai para a demonstração: ela
+  nem tenta falar com `/api`. No modo pessoal (localhost) nada disso muda.
+
+Para publicar: Settings > Pages > Deploy from a branch > `main` / `(root)`.
+O arquivo `.nojekyll` faz o GitHub entregar os arquivos como estão.
+
+## Testes
+
+Os testes ficam em `testes/` e nunca tocam no seu `dados/meu-dinheiro.db`
+(cada execução cria um banco temporário). O relatório completo do último teste
+de estresse está em [testes/RELATORIO.md](testes/RELATORIO.md).
+
+```
+py -m unittest discover -s testes -v      # servidor: segurança, regras, concorrência, volume, Pluggy falsa
+node testes/paridade-demo.mjs 4000        # demo x servidor com pedidos aleatórios (precisa de Node)
+node testes/e2e-navegador.mjs             # navegador automático (precisa de Node e playwright-core)
+```
 
 ## Consultar o banco
 

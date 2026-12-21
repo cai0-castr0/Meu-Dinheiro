@@ -16,7 +16,8 @@ import json
 import re
 import socket
 import sqlite3
-from http.server import SimpleHTTPRequestHandler
+import sys
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -87,6 +88,46 @@ def _buscar_nos_bancos(corpo):
 
 # Rotas que precisam preparar algo fora da transação. O resultado vira o "corpo" da rota.
 PREPAROS = {"/api/sincronizar": _buscar_nos_bancos}
+
+
+def _achar_rota(metodo, caminho):
+    for m, padrao, funcao in ROTAS:
+        achou = padrao.fullmatch(caminho)
+        if achou and m == metodo:
+            return funcao, achou.groups()
+    return None
+
+
+def _registrar_no_terminal(formato, *args):
+    print(formato % args, file=sys.stderr)
+
+
+def atender(metodo, caminho, corpo, registrar=_registrar_no_terminal):
+    """Executa uma rota da API com o corpo já lido (um dict). Devolve (status, resposta).
+
+    Fica separado do servidor HTTP para os testes (testes/) chamarem a API direto."""
+    rota = _achar_rota(metodo, caminho)
+    if rota is None:
+        return 404, {"erro": "Rota não encontrada."}
+    funcao, grupos = rota
+    try:
+        preparo = PREPAROS.get(caminho.rstrip("/"))
+        if preparo is not None:
+            corpo = preparo(corpo)
+        with transacao(escrita=metodo != "GET") as con:
+            resultado = funcao(con, corpo, *grupos)
+        return 200, resultado if resultado is not None else {"ok": True}
+    except repo.ErroDeNegocio as e:
+        return e.status, {"erro": e.mensagem}
+    except (ValueError, KeyError, TypeError) as e:
+        registrar("Dados recusados: %r", e)
+        return 400, {"erro": "Dados inválidos."}
+    except sqlite3.IntegrityError as e:
+        registrar("Banco recusou: %r", e)
+        return 409, {"erro": "O banco recusou a operação porque os dados não batem com os registros existentes."}
+    except Exception as e:  # noqa: BLE001 — qualquer outra falha vira 500 com log no terminal
+        registrar("Erro na API: %r", e)
+        return 500, {"erro": "Erro interno no servidor."}
 
 
 class ErroHttp(Exception):
@@ -173,37 +214,17 @@ class Manipulador(SimpleHTTPRequestHandler):
         if not self._origem_valida():
             return self._json(403, {"erro": "Pedido vindo de outro site recusado."})
         caminho = self.path.split("?", 1)[0]
-        for m, padrao, funcao in ROTAS:
-            achou = padrao.fullmatch(caminho)
-            if achou and m == metodo:
-                break
-        else:
+        if _achar_rota(metodo, caminho) is None:
             return self._json(404, {"erro": "Rota não encontrada."})
         try:
             corpo = self._ler_corpo()
-            preparo = PREPAROS.get(caminho.rstrip("/"))
-            if preparo is not None:
-                corpo = preparo(corpo)
-            with transacao(escrita=metodo != "GET") as con:
-                resultado = funcao(con, corpo, *achou.groups())
-            self._json(200, resultado if resultado is not None else {"ok": True})
         except ErroHttp as e:
             self.close_connection = True  # o resto do corpo (se houver) não foi lido
-            self._json(e.status, {"erro": e.mensagem})
-        except repo.ErroDeNegocio as e:
-            self._json(e.status, {"erro": e.mensagem})
+            return self._json(e.status, {"erro": e.mensagem})
         except (socket.timeout, TimeoutError):
             self.close_connection = True
-            self._json(408, {"erro": "O pedido chegou incompleto."})
-        except (ValueError, KeyError, TypeError) as e:
-            self.log_error("Dados recusados: %r", e)
-            self._json(400, {"erro": "Dados inválidos."})
-        except sqlite3.IntegrityError as e:
-            self.log_error("Banco recusou: %r", e)
-            self._json(409, {"erro": "O banco recusou a operação porque os dados não batem com os registros existentes."})
-        except Exception as e:  # noqa: BLE001 — qualquer outra falha vira 500 com log no terminal
-            self.log_error("Erro na API: %r", e)
-            self._json(500, {"erro": "Erro interno no servidor."})
+            return self._json(408, {"erro": "O pedido chegou incompleto."})
+        self._json(*atender(metodo, caminho, corpo, registrar=self.log_error))
 
     def _ler_corpo(self):
         bruto = self.headers.get("Content-Length") or "0"
@@ -241,3 +262,13 @@ class Manipulador(SimpleHTTPRequestHandler):
 def _recusar_constante(nome):
     """NaN, Infinity e -Infinity não são JSON de verdade: recusar em vez de virar número."""
     raise ErroHttp(400, f"Valor inválido no JSON: {nome}.")
+
+
+class Servidor(ThreadingHTTPServer):
+    """Servidor com uma thread por pedido.
+
+    request_queue_size: quantas conexões podem esperar na fila do sistema. O padrão
+    do Python é 5; com mais pedidos chegando juntos, o sistema recusava as conexões
+    que sobravam (o teste de estresse com 40 pedidos simultâneos achou isso)."""
+    request_queue_size = 128
+    daemon_threads = True

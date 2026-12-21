@@ -123,13 +123,17 @@ function Legenda({ series }) {
     </div>
   );
 }
+/* A tabela fica dentro de um div sr-only: uma <table> não respeita a largura de 1px do
+   sr-only e, no celular, uma tabela larga fazia a página inteira rolar para o lado. */
 function TabelaOculta({ titulo, cabecalho, linhas }) {
   return (
-    <table className="sr-only">
-      <caption>{titulo}</caption>
-      <thead><tr>{cabecalho.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
-      <tbody>{linhas.map((l, i) => <tr key={i}>{l.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
-    </table>
+    <div className="sr-only">
+      <table>
+        <caption>{titulo}</caption>
+        <thead><tr>{cabecalho.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
+        <tbody>{linhas.map((l, i) => <tr key={i}>{l.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
   );
 }
 /* Caixinha que aparece ao passar o mouse (ou tocar) num ponto do gráfico. */

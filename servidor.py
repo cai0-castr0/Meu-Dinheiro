@@ -1,8 +1,6 @@
 import sys
-from http.server import ThreadingHTTPServer
-
 from backend.banco import ARQUIVO_BANCO, inicializar
-from backend.rotas import Manipulador
+from backend.rotas import Manipulador, Servidor
 
 
 def main():
@@ -10,7 +8,7 @@ def main():
     novo = inicializar()
     print(("Banco criado com dados de exemplo em " if novo else "Usando o banco ") + str(ARQUIVO_BANCO))
     # 127.0.0.1: só este computador acessa o servidor.
-    servidor = ThreadingHTTPServer(("127.0.0.1", porta), Manipulador)
+    servidor = Servidor(("127.0.0.1", porta), Manipulador)
     print(f"Meu Dinheiro rodando em http://localhost:{porta}  (Ctrl+C para parar)")
     try:
         servidor.serve_forever()

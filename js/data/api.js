@@ -1,8 +1,11 @@
 /* ================= comunicação com o servidor (API + banco SQLite) =================
    Todas as leituras e gravações passam por aqui. O servidor (servidor.py) guarda
-   tudo no arquivo dados/meu-dinheiro.db e devolve o estado já calculado. */
+   tudo no arquivo dados/meu-dinheiro.db e devolve o estado já calculado.
+   No modo demonstração as mesmas chamadas são atendidas por js/data/demo.js. */
 
 async function apiRequest(metodo, caminho, corpo) {
+  // Modo demonstração (GitHub Pages ou ?demo=1): não há servidor, quem responde é js/data/demo.js.
+  if (MODO_DEMO) return demoRequisicao(metodo, caminho, corpo);
   let resposta;
   try {
     resposta = await fetch("/api" + caminho, {

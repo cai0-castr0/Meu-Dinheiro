@@ -124,7 +124,7 @@ class Cliente:
 
 # ------------------------------------------------------------- conversões
 def _dia_local(texto):
-    """'2026-12-20T02:30:00.000Z' -> '2026-12-19' (no horário de Brasília)."""
+    """'2026-12-20T02:30:00.000Z' -> '2026-12-19' (no horário de Brasília); '2026-12-20T00:00:00Z' -> '2026-12-20'."""
     if not texto:
         return None
     try:
@@ -132,6 +132,10 @@ def _dia_local(texto):
     except ValueError:
         return str(texto)[:10]
     if instante.tzinfo is None:
+        return instante.date().isoformat()
+    # Meia-noite em UTC é uma data sem hora (vencimento da fatura, muitas transações):
+    # convertida para Brasília ela cairia às 21h do dia ANTERIOR. Fica o dia como veio.
+    if instante.utcoffset() == timedelta(0) and instante.time() == datetime.min.time():
         return instante.date().isoformat()
     return instante.astimezone(FUSO_BRASILIA).date().isoformat()
 
