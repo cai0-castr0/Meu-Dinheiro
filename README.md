@@ -4,6 +4,8 @@ Painel pessoal de finanças em HTML, CSS e JavaScript (React via CDN), com os
 dados guardados num banco **SQLite** de verdade, servido por um back-end
 pequeno em **Python** (só biblioteca padrão, nada para instalar). Sincroniza
 contas, cartões e transações com os bancos pelo Open Finance (Pluggy).
+Há também uma [API v2](#api-v2-fastapi) em FastAPI + SQLAlchemy + Alembic, com
+PostgreSQL opcional, que atende o mesmo front-end.
 
 **Demonstração online:** https://cai0-castr0.github.io/Meu-Dinheiro/ — roda no
 navegador, sem servidor, com dados fictícios (veja [Modo demonstração](#modo-demonstração)).
@@ -65,6 +67,9 @@ backend/rotas.py            servidor HTTP: rotas /api/... e arquivos do site
 backend/pluggy.py           busca contas, cartões e transações na API da Pluggy (Open Finance)
 backend/sincronizacao.py    grava no banco o que veio da Pluggy (sem duplicar) e mapeia as categorias
 backend/pluggy.exemplo.json modelo do arquivo de credenciais dados/pluggy.json
+api/                        API v2: FastAPI (main.py), modelos SQLAlchemy, validação Pydantic, regras (servicos.py)
+migrations/                 migrações do Alembic da v2 (alembic.ini na raiz)
+scripts/migrar_banco_v1.py  converte um banco da v1 para a v2 (sempre numa cópia)
 dados/meu-dinheiro.db       o banco (criado na 1ª execução, fora do Git)
 dados/pluggy.json           suas credenciais da Pluggy (você cria; fora do Git)
 tests/                      testes automáticos (pytest) e o relatório do teste de estresse
@@ -104,6 +109,56 @@ js/app.jsx                  componente App: carrega o estado do servidor e chama
 | POST / PUT / DELETE | `/api/compras-rapidas[/id]` | itens da lista rápida |
 | POST | `/api/compras-rapidas/finalizar` | lança os itens marcados como uma despesa |
 | POST | `/api/sincronizar` | busca os dados nos bancos (Pluggy) e grava sem duplicar |
+
+## API v2 (FastAPI)
+
+Uma segunda versão do back-end, em `api/`, com **FastAPI**, **SQLAlchemy 2** e
+**Alembic**. Ela atende as mesmas rotas acima com o mesmo formato, então o mesmo
+front-end funciona com as duas. A v1 (`py servidor.py`) continua funcionando e
+não precisa de nada instalado.
+
+```
+py -m pip install -r requirements.txt
+py -m api                        # http://localhost:8080, documentação em http://localhost:8080/docs
+py -m api 9000 --banco C:\temp\demo.db
+```
+
+O que muda por dentro:
+
+| | v1 (`backend/`) | v2 (`api/`) |
+|---|---|---|
+| Servidor | `http.server` da biblioteca padrão | FastAPI + uvicorn |
+| Banco | SQL escrito à mão, só SQLite | SQLAlchemy 2: SQLite (uso pessoal) ou PostgreSQL (`DATABASE_URL`) |
+| Esquema | `esquema.sql` + ALTER TABLE no código | migrações do Alembic (`migrations/`), reversíveis |
+| Dinheiro | `REAL` arredondado | inteiro em centavos (`BIGINT`) |
+| Saldo da conta | um número só | saldo inicial separado: mudar o inicial não apaga o efeito das transações |
+| Valor guardado da meta | coluna própria | sempre a soma dos aportes |
+| Apagar meta com dinheiro guardado | apaga direto | pede `{"confirmar": true}` (o painel manda depois do clique de confirmação) |
+| Validação | funções `_texto`, `_numero`... | Pydantic, com as mesmas mensagens |
+| Documentação | esta tabela | Swagger automático em `/docs` |
+
+As proteções são as mesmas: só `localhost`, `Origin` de outro site recusado,
+corpo só JSON e até 1 MB, nada fora de `index.html`, `css/` e `js/` é servido.
+Para concorrência, a v2 usa `BEGIN IMMEDIATE` no SQLite e
+`UPDATE ... RETURNING` / `SELECT ... FOR UPDATE` no PostgreSQL.
+
+### Passar o seu banco da v1 para a v2
+
+Faça isso só quando quiser, e sempre numa cópia:
+
+1. Pare o servidor e faça um backup de `dados/meu-dinheiro.db`.
+2. Copie o arquivo para outra pasta, por exemplo `C:\copia\meu-dinheiro.db`.
+3. Rode:
+   ```
+   py scripts/migrar_banco_v1.py --origem C:\copia\meu-dinheiro.db --destino C:\copia\meu-dinheiro-v2.db
+   py -m api --banco C:\copia\meu-dinheiro-v2.db
+   ```
+4. Confira o painel. Se estiver tudo certo, mova o arquivo novo para
+   `dados/meu-dinheiro-v2.db` (é o que `py -m api` abre sem `--banco`).
+
+O script abre a origem só para leitura, nunca sobrescreve o destino e mostra o
+que precisou ajustar (por exemplo, meta com valor guardado sem aporte vira um
+aporte "sem conta"). Para desfazer, apague o arquivo novo: a origem não muda.
 
 ## Sincronizar com os bancos (Pluggy / Open Finance)
 
@@ -177,11 +232,13 @@ teste cria um banco temporário, e uma trava no `tests/conftest.py` faz o teste
 falhar se o backend chegar a apontar para `dados/`. O relatório do último teste
 de estresse está em [tests/RELATORIO.md](tests/RELATORIO.md).
 
-O app só usa a biblioteca padrão do Python; os testes precisam de três pacotes:
+A v1 só usa a biblioteca padrão do Python; a v2 e os testes precisam dos pacotes
+de `requirements-dev.txt`. **A mesma suíte roda contra as duas versões**: os testes
+que recebem a fixture `api` aparecem duas vezes, `[v1]` e `[v2]`.
 
 ```
 py -m pip install -r requirements-dev.txt
-py -m pytest                       # tudo (≈ 15 s)
+py -m pytest                       # tudo (≈ 40 s)
 py -m pytest -m "not lento"        # pula concorrência e volume
 py -m pytest --cov=backend --cov=scripts    # com cobertura
 ```
@@ -195,7 +252,15 @@ py -m pytest --cov=backend --cov=scripts    # com cobertura
 | `test_concorrencia.py` | threads: estorno duplo, limite estourado, aportes e `database is locked` |
 | `test_migracao.py` | rota única de migração do localStorage antigo |
 | `test_seed.py` | o seed é reproduzível, coerente e nunca grava em `dados/` |
-| `test_servidor.py` | servidor HTTP de verdade: arquivos privados, Host/Origin, corpo, volume, Pluggy falsa |
+| `test_servidor.py` | servidor HTTP da v1 de verdade: arquivos privados, Host/Origin, corpo, volume, Pluggy falsa |
+| `test_http_v2.py` | as mesmas proteções HTTP na v2, Swagger e OpenAPI |
+| `test_paridade_v1_v2.py` | 3.000 pedidos aleatórios nas duas versões: mesmas respostas e mesmo estado |
+| `test_migracao_v1_v2.py` | script de migração do banco antigo e Alembic subindo e descendo |
+| `test_sincronizacao.py` | gravação da sincronização com os bancos nas duas versões |
+
+Para rodar a v2 também no PostgreSQL, aponte `MD_TESTE_POSTGRES` para um banco de
+administração (cada teste cria e apaga o seu):
+`MD_TESTE_POSTGRES=postgresql+psycopg://postgres@localhost/postgres py -m pytest`.
 
 Testes marcados como `xfail` descrevem regras que ainda não existem e que o
 [PLANO.md](PLANO.md) resolve nas próximas fases; quando uma delas for feita, o
@@ -208,6 +273,7 @@ Com Node (fora do seu PC, por exemplo no CI):
 ```
 node tests/paridade-demo.mjs 4000        # demo x servidor com pedidos aleatórios
 node tests/e2e-navegador.mjs             # navegador automático (precisa de playwright-core)
+API=v2 node tests/e2e-navegador.mjs      # o mesmo, com o modo pessoal na API v2
 ```
 
 ## Dados fictícios (seed)
@@ -216,6 +282,7 @@ node tests/e2e-navegador.mjs             # navegador automático (precisa de pla
 py -m pip install -r requirements-dev.txt
 py scripts/seed.py --saida C:\temp\demo.db                  # 3 anos de dados, semente 42
 py scripts/seed.py --saida C:\temp\demo.db --semente 7 --anos 2 --hoje 2026-12-21 --json C:\temp\demo.json --forcar
+py scripts/seed.py --saida C:\temp\demo-v2.db --v2           # no formato da API v2
 ```
 
 Gera contas, cartões, categorias, 2 a 3 anos de transações, metas com aportes,

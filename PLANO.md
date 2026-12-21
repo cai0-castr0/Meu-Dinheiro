@@ -179,13 +179,22 @@ Corrige o que corrompe saldo ou derruba a tela, antes de qualquer migração (de
 **Pronto quando:** a demo do Pages e o uso pessoal passam pelo mesmo código de front.
 
 ### Fase 4: API v2 (FastAPI, ORM e migrações)
-- [ ] Modelar com SQLAlchemy 2 e criar a migração inicial no Alembic, reproduzindo o esquema atual.
-- [ ] Migrar as rotas para FastAPI **uma a uma**, mantendo o contrato. Rodar a **mesma suíte de testes** contra a API antiga e a nova para provar paridade.
-- [ ] Validação com Pydantic (limites de tamanho, datas ISO, números finitos, tipo × categoria, mensagens de erro claras): itens 9, 10, 17, 18, 20 e 21.
-- [ ] Regras de negócio: saldo inicial separado (13), recalcular a meta a partir dos aportes (12), aviso ao apagar meta com aportes (11), política para saldo negativo por aporte (14).
-- [ ] Suportar SQLite (local) e PostgreSQL (nuvem) pela mesma camada.
-- [ ] Escrever o script de migração do meu banco pessoal antigo para o novo esquema. Ele roda **só por mim**, em cópia, com backup antes.
-- [ ] Gerar a documentação OpenAPI (Swagger) automaticamente.
+- [x] Modelar com SQLAlchemy 2 e criar a migração inicial no Alembic, reproduzindo o esquema atual.
+- [x] Migrar as rotas para FastAPI **uma a uma**, mantendo o contrato. Rodar a **mesma suíte de testes** contra a API antiga e a nova para provar paridade.
+- [x] Validação com Pydantic (limites de tamanho, datas ISO, números finitos, tipo × categoria, mensagens de erro claras): itens 9, 10, 17, 18, 20 e 21.
+- [x] Regras de negócio: saldo inicial separado (13), recalcular a meta a partir dos aportes (12), aviso ao apagar meta com aportes (11), política para saldo negativo por aporte (14).
+- [x] Suportar SQLite (local) e PostgreSQL (nuvem) pela mesma camada.
+- [x] Escrever o script de migração do meu banco pessoal antigo para o novo esquema. Ele roda **só por mim**, em cópia, com backup antes.
+- [x] Gerar a documentação OpenAPI (Swagger) automaticamente.
+
+> *Feito (21/12/2026, branch `fase-4-api-v2`):*
+> - `api/`: `modelos.py` (SQLAlchemy 2), `esquemas.py` (Pydantic, mesmas mensagens da v1), `servicos.py` (regras), `main.py` (rotas FastAPI com o mesmo contrato), `seguranca.py` (Host, Origin, Content-Type, 1 MB, cabeçalhos), `db.py` (WAL + `BEGIN IMMEDIATE` no SQLite; `UPDATE ... RETURNING` e `FOR UPDATE` no PostgreSQL). `py -m api` sobe tudo; Swagger em `/docs`.
+> - `migrations/` + `alembic.ini`: migração `0001` reversível (testada subindo, descendo e subindo).
+> - Dinheiro em centavos `BIGINT` (D4). Saldo inicial separado (D5, item 13). Meta sem `valor_atual`: é a soma dos aportes (item 12). Apagar meta com dinheiro guardado pede `confirmar` (item 11; o painel já manda depois do clique). Item 14: aporte nunca deixa a conta negativa (mantida a regra da v1, agora documentada).
+> - `scripts/migrar_banco_v1.py`: abre a origem só para leitura, nunca sobrescreve, apaga o destino se falhar no meio, relata ajustes. Testado em cópia sintética (seed), em SQLite e PostgreSQL. **Não rodei no seu banco**: isso é com você (README, "Passar o seu banco da v1 para a v2").
+> - Testes: 243 passam e 5 `xfail` (a suíte inteira roda em `[v1]` e `[v2]`; os 3 `xfail` das regras novas só valem para a v1). A parte v2 também passa no PostgreSQL 16. Paridade aleatória: 15.000 pedidos em 30 sementes sem diferença (6 sementes ficam na suíte). e2e no Chrome 12 de 12 com a v1 e com a v2.
+> - Diferenças de propósito entre v1 e v2: as regras novas acima; título só de espaços ao finalizar a lista rápida (v2 usa o título padrão); id inexistente + corpo inválido (v1 404, v2 400).
+> - Continua pendente: **pagamento de fatura** (achado da Fase 1, `xfail` nas duas versões). Precisa de regra nova (tabela de pagamentos e tela), por isso ficou de fora.
 
 **Pronto quando:** a suíte inteira passa na API nova, o Swagger está no ar e o uso pessoal local funciona com ela.
 
