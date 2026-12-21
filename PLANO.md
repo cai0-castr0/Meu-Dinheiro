@@ -145,12 +145,18 @@ Mostrar a recrutadores de **full stack, back-end e dados júnior** um projeto re
 
 ### Fase 2: Correções críticas na stack atual
 Corrige o que corrompe saldo ou derruba a tela, antes de qualquer migração (detalhes na seção 7).
-- [ ] Transações do banco atômicas: ler dentro da transação, `BEGIN IMMEDIATE`, `timeout`, modo WAL (itens 1, 2 e 8).
-- [ ] Proteger a rota de migração do `localStorage` (item 16).
-- [ ] Conferir `Origin`, `Host` e `Content-Type` nas escritas, e limitar o tamanho do corpo (itens 7 e 19).
-- [ ] Rejeitar números não finitos e datas nulas ou inválidas no servidor (itens 3 e 4).
+- [x] Transações do banco atômicas: ler dentro da transação, `BEGIN IMMEDIATE`, `timeout`, modo WAL (itens 1, 2 e 8).
+- [x] Proteger a rota de migração do `localStorage` (item 16).
+- [x] Conferir `Origin`, `Host` e `Content-Type` nas escritas, e limitar o tamanho do corpo (itens 7 e 19).
+- [x] Rejeitar números não finitos e datas nulas ou inválidas no servidor (itens 3 e 4).
 
-> *Fase 0:* tudo isto já está no código (commit `a7a8151`) e coberto por `tests/test_servidor.py`. Proposta: na Fase 1 os testes desses itens entram **verdes** (não `xfail`) e a Fase 2 vira só conferência.
+> *Conferido (21/12/2026, branch `fase-2-conferencia`):* tudo já estava no código desde `a7a8151`; nenhuma linha de produção precisou mudar. Onde cada item é provado:
+> - 1, 2, 8: `tests/test_concorrencia.py` (estorno em paralelo, limite em paralelo, 240 leituras e escritas misturadas sem 500) e `Concorrencia` em `tests/test_servidor.py`.
+> - 16: `tests/test_migracao.py` (uma vez só, corpo vazio não apaga, corpo quebrado desfaz tudo).
+> - 7, 19: `Protecoes.test_host_e_origem` e `Protecoes.test_corpo_invalido` em `tests/test_servidor.py` (421, 403, 415, 400, 413).
+> - 3, 4: `tests/test_estado_e_validacoes.py` (data nula ou vazia, `Infinity`, `1e309`, `nan` recusados sem mudar nada).
+>
+> O único ajuste foi no teste de 413, que às vezes falhava com "broken pipe" (o servidor responde e fecha antes de o cliente mandar 1,1 MB); agora o teste manda só os cabeçalhos.
 
 **Pronto quando:** os `xfail` desses itens passam a verde e o uso pessoal continua funcionando.
 
