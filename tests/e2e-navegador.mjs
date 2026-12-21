@@ -150,6 +150,53 @@ await passo("Modo pessoal: servidor desligado mostra a tela de ajuda", async () 
   estatico.kill();
 });
 
+// ------------------------------------------- API em MODO=demo (login, como no docker compose)
+const servidorDemo = await subir(PYTHON, [path.join("tests", "servidor_teste_v2.py"), "8096", "--demo"], "pronto");
+await passo("API com login: entrar como visitante abre o painel com dados de exemplo", async () => {
+  const ctx = await navegador.newContext();
+  const { pagina, erros } = await prepararPagina(ctx);
+  await pagina.goto("http://localhost:8096/");
+  await pagina.getByRole("button", { name: "Entrar como visitante" }).waitFor({ timeout: 15000 });
+  esperar(!(await pagina.getByText("Demonstração com dados fictícios").count()), "faixa da demo do navegador apareceu");
+  await pagina.getByRole("button", { name: "Entrar como visitante" }).click();
+  await pagina.locator(".titulo-anim", { hasText: "Visão geral" }).waitFor({ timeout: 15000 });
+  await pagina.getByText("Você entrou como visitante").waitFor({ timeout: 5000 });
+  await novaTransacao(pagina, "Compra do visitante", "10,00");
+  await pagina.reload(); // a sessão continua depois de recarregar
+  await pagina.locator("nav button", { hasText: "Transações" }).click();
+  await pagina.getByText("Compra do visitante").first().waitFor({ timeout: 5000 });
+  await pagina.getByRole("button", { name: "Sair" }).click();
+  await pagina.getByRole("button", { name: "Entrar como visitante" }).waitFor({ timeout: 5000 });
+  esperar(erros.length === 0, "erros no console: " + erros.join(" | "));
+  await ctx.close();
+});
+await passo("API com login: criar conta, sair, senha errada e entrar de novo", async () => {
+  const ctx = await navegador.newContext();
+  const { pagina, erros } = await prepararPagina(ctx);
+  await pagina.goto("http://localhost:8096/");
+  await pagina.getByRole("tab", { name: "Criar conta" }).click();
+  await pagina.getByLabel("Email").fill("teste-e2e@exemplo.com");
+  await pagina.getByLabel("Senha").fill("senha-do-teste-123");
+  await pagina.getByRole("button", { name: "Criar conta e entrar" }).click();
+  await pagina.getByText("Conectado como teste-e2e@exemplo.com").waitFor({ timeout: 15000 });
+  const estado = await pagina.evaluate(() => api.estado());
+  esperar(estado.contas.length === 0 && estado.transacoes.length === 0, "conta nova não começou vazia");
+  await pagina.getByRole("button", { name: "Sair" }).click();
+  await pagina.getByLabel("Email").fill("teste-e2e@exemplo.com");
+  await pagina.getByLabel("Senha").fill("senha-errada-000");
+  await pagina.getByRole("button", { name: "Entrar", exact: true }).click();
+  await pagina.getByText("Email ou senha incorretos.").waitFor({ timeout: 5000 });
+  await pagina.getByLabel("Senha").fill("senha-do-teste-123");
+  await pagina.getByRole("button", { name: "Entrar", exact: true }).click();
+  await pagina.getByText("Conectado como teste-e2e@exemplo.com").waitFor({ timeout: 15000 });
+  await pagina.evaluate(() => localStorage.setItem("meuDinheiroSessao", JSON.stringify({ token: "vencido.ou.falso" })));
+  await pagina.reload(); // token inválido: volta para a tela de entrar, sem quebrar
+  await pagina.getByRole("button", { name: "Entrar como visitante" }).waitFor({ timeout: 15000 });
+  esperar(erros.length === 0, "erros no console: " + erros.join(" | "));
+  await ctx.close();
+});
+servidorDemo.kill();
+
 // --------------------------------------------- modo demonstração (como no GitHub Pages)
 const pages = await subir(PYTHON, ["-m", "http.server", "8098", "--bind", "127.0.0.1"], "Serving");
 const URL_DEMO = "http://caio-demo.github.io/";
