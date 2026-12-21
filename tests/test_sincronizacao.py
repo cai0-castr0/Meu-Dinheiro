@@ -28,7 +28,7 @@ def api_sinc(api_vazia, monkeypatch):
     if isinstance(api_vazia, ApiV1):
         monkeypatch.setitem(rotas.PREPAROS, "/api/sincronizar", lambda corpo: COLETADO)
     else:
-        monkeypatch.setattr(api_vazia.cliente.app.state, "buscar_nos_bancos", lambda corpo: COLETADO)
+        monkeypatch.setattr(api_vazia.cliente.app.state, "buscar_nos_bancos", lambda corpo, u=None: COLETADO)
     return api_vazia
 
 

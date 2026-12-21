@@ -13,10 +13,11 @@ async def _responder(send, status, mensagem):
 class ProtecoesHttp:
     """Host, Origin, Content-Type e tamanho do corpo, antes de qualquer rota."""
 
-    def __init__(self, app, hosts, tamanho_maximo):
+    def __init__(self, app, hosts, tamanho_maximo, origens=()):
         self.app = app
         self.hosts = tuple(h.lower() for h in hosts)
         self.tamanho_maximo = tamanho_maximo
+        self.origens = tuple(o.lower().rstrip("/") for o in origens)  # sites de fora aceitos (CORS, MODO=demo)
 
     def _host_ok(self, host):
         nome = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
@@ -71,6 +72,9 @@ class ProtecoesHttp:
         await self.app(scope, receive, enviar)
 
     def _origem_ok(self, origem, host):
+        host = host.strip().lower()
+        if origem in self.origens or origem in (f"http://{host}", f"https://{host}"):  # o próprio site ou um liberado
+            return True
         porta = host.rsplit(":", 1)[1] if ":" in host else ""
         return any(origem == f"http://{h}" + (f":{porta}" if porta else "") for h in self.hosts)
 

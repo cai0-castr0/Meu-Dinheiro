@@ -34,7 +34,7 @@ if "--seed" in sys.argv:  # começa dos mesmos dados da demo do Pages (2 anos de
     seed.gerar_v2(arquivo, semente=gerar_demo.SEMENTE, anos=gerar_demo.ANOS, hoje=gerar_demo.HOJE)
 inicializar_banco(config)
 app = criar_app(config)
-app.state.buscar_nos_bancos = lambda corpo: corpo
+app.state.buscar_nos_bancos = lambda corpo, u=None: corpo
 app.state.pluggy.configurada = lambda: True  # a demo sempre está "configurada"
 
 

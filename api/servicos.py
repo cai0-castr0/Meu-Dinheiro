@@ -16,7 +16,7 @@ from sqlalchemy import delete, func, select, update
 from . import esquemas as e
 from .dinheiro import brl, para_reais
 from .modelos import (AporteMeta, Cartao, Categoria, CompraPlanejada, CompraRapida, Configuracao, Conta, Meta,
-                      Sincronizacao, Transacao, TransacaoIgnorada)
+                      Sincronizacao, Transacao, TransacaoIgnorada, Usuario)  # noqa: F401 (Usuario: main.py usa sv.Usuario)
 
 
 class ErroDeNegocio(Exception):
