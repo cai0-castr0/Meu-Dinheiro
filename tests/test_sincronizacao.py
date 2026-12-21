@@ -1,9 +1,9 @@
 """Gravação da sincronização com os bancos (Pluggy) nas duas versões, com dados prontos
 no lugar da Pluggy (a busca de verdade é testada em test_servidor.py, com uma Pluggy falsa)."""
 import pytest
+from conftest import ApiV1
 
 from backend import rotas
-from conftest import ApiV1
 
 COLETADO = {
     "contas": [{"externoId": "c-1", "nome": "Banco Exemplo · Conta corrente", "saldo": 1500.25}],

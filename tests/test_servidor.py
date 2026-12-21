@@ -12,8 +12,6 @@ import json
 import threading
 import time
 import unittest
-import urllib.error
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from http.client import HTTPConnection
@@ -23,7 +21,7 @@ import ambiente
 
 PASTA = ambiente.banco_temporario()
 
-from backend import banco, pluggy, rotas  # noqa: E402
+from backend import pluggy, rotas  # noqa: E402
 
 
 def setUpModule():

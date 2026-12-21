@@ -43,7 +43,7 @@ def _inteiro(nome, padrao):
     try:
         return int(bruto) if bruto not in (None, "") else padrao
     except ValueError:
-        raise ErroConfig(f"{nome} precisa ser um número inteiro (veio {bruto!r}).")
+        raise ErroConfig(f"{nome} precisa ser um número inteiro (veio {bruto!r}).") from None
 
 
 @dataclass

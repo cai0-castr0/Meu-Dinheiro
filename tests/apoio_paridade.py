@@ -18,10 +18,10 @@ sys.path.insert(0, str(RAIZ))
 sys.path.insert(0, str(RAIZ / "scripts"))
 
 from fastapi.testclient import TestClient  # noqa: E402
+from gerar_demo import ler_banco  # noqa: E402
 
 from api.config import Config  # noqa: E402
 from api.main import criar_app, inicializar_banco  # noqa: E402
-from gerar_demo import ler_banco  # noqa: E402
 
 logging.getLogger("meu_dinheiro").setLevel(logging.ERROR)  # "Dados recusados" é esperado aqui
 

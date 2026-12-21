@@ -13,9 +13,9 @@ errados, cada versão pode citar um campo diferente primeiro.
 import random
 
 import pytest
+from conftest import ApiV1, ApiV2
 
 from backend import banco
-from conftest import ApiV1, ApiV2
 
 pytestmark = pytest.mark.lento
 
@@ -129,7 +129,7 @@ def _iguais(a, b):
     if isinstance(a, dict) and isinstance(b, dict):
         return a.keys() == b.keys() and all(_iguais(a[k], b[k]) for k in a)
     if isinstance(a, list) and isinstance(b, list):
-        return len(a) == len(b) and all(_iguais(x, y) for x, y in zip(a, b))
+        return len(a) == len(b) and all(_iguais(x, y) for x, y in zip(a, b, strict=True))
     return a == b
 
 

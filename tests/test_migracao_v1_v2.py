@@ -6,13 +6,13 @@ from datetime import date
 import migrar_banco_v1 as mig
 import pytest
 import seed
+from conftest import URL_POSTGRES, ApiV2
 from fastapi.testclient import TestClient
 
 from api.config import Config
 from api.main import criar_app
 from api.migracoes import atualizar, voltar
 from backend import banco, rotas
-from conftest import URL_POSTGRES, ApiV2
 
 HOJE = date(2026, 12, 21)
 
@@ -132,8 +132,8 @@ def test_alembic_sobe_desce_e_sobe(tmp_path):
 
 @pytest.mark.skipif(not URL_POSTGRES, reason="defina MD_TESTE_POSTGRES para testar no PostgreSQL")
 def test_migra_para_postgres(banco_v1, monkeypatch, pasta_banco):
-    from sqlalchemy import create_engine, text
     from conftest import _url_pg
+    from sqlalchemy import create_engine, text
     admin = create_engine(URL_POSTGRES, isolation_level="AUTOCOMMIT")
     with admin.connect() as c:
         c.execute(text("DROP DATABASE IF EXISTS md_migracao"))

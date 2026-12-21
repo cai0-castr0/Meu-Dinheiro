@@ -21,8 +21,19 @@ from sqlalchemy import func, select, text
 
 from . import servicos
 from .dinheiro import para_centavos
-from .modelos import (AporteMeta, Cartao, Categoria, CompraPlanejada, CompraRapida, Configuracao, Conta, Meta,
-                      Sincronizacao, Transacao, TransacaoIgnorada)
+from .modelos import (
+    AporteMeta,
+    Cartao,
+    Categoria,
+    CompraPlanejada,
+    CompraRapida,
+    Configuracao,
+    Conta,
+    Meta,
+    Sincronizacao,
+    Transacao,
+    TransacaoIgnorada,
+)
 
 PASTA_BACKEND = Path(__file__).resolve().parent.parent / "backend"
 PRIORIDADES = ("Alta", "Média", "Baixa")

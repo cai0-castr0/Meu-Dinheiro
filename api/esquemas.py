@@ -58,7 +58,7 @@ def _dinheiro(obrigatorio=True, minimo=None):
         try:
             numero = float(str(valor).strip().replace(",", "."))
         except ValueError:
-            raise erro(f"O campo '{campo}' precisa ser um número.")
+            raise erro(f"O campo '{campo}' precisa ser um número.") from None
         if not math.isfinite(numero):
             raise erro(f"O campo '{campo}' precisa ser um número.")
         if abs(numero) > VALOR_MAXIMO:
@@ -100,7 +100,7 @@ def _data(obrigatorio=True):
                 raise ValueError
             d = date.fromisoformat(texto)
         except ValueError:
-            raise erro(f"Data inválida em '{campo}' (use AAAA-MM-DD).")
+            raise erro(f"Data inválida em '{campo}' (use AAAA-MM-DD).") from None
         if not ANO_MINIMO <= d.year <= ANO_MAXIMO:
             raise erro(f"A data em '{campo}' precisa estar entre {ANO_MINIMO} e {ANO_MAXIMO}.")
         return d

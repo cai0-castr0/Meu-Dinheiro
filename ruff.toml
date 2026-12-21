@@ -1,0 +1,21 @@
+# Lint do Python (rode: ruff check .). O pre-commit e o CI usam esta mesma configuração.
+line-length = 140
+target-version = "py311"
+extend-exclude = ["dados", "node_modules", "meu-dinheiro.html"]
+
+[lint]
+# E/W: estilo, F: erros (nome indefinido, import sem uso), I: ordem dos imports, B: armadilhas comuns
+select = ["E", "W", "F", "I", "B"]
+
+[lint.per-file-ignores]
+# migrações e scripts ajustam o sys.path antes de importar
+"migrations/*" = ["E402", "E501"]
+"scripts/*" = ["E402"]
+"tests/*" = ["E402", "E501"]
+
+# backend/ é a v1 do uso pessoal: só ajustes cosméticos seguros
+"backend/*" = ["B904"]
+
+[lint.flake8-bugbear]
+# padrão do FastAPI: Body(...), Depends(...) etc. nos parâmetros das rotas
+extend-immutable-calls = ["fastapi.Body", "fastapi.Depends", "fastapi.Query", "fastapi.Path"]

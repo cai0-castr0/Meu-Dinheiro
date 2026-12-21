@@ -21,9 +21,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import pluggy
+from . import pluggy, sincronizacao
 from . import repositorio as repo
-from . import sincronizacao
 from .banco import RAIZ, transacao
 
 # Caminhos públicos do site. Qualquer outro arquivo responde 404.

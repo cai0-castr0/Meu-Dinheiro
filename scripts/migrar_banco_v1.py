@@ -22,12 +22,11 @@ if str(RAIZ) not in sys.path:
 
 from sqlalchemy import func, select  # noqa: E402
 
-from api.config import Config  # noqa: E402
+from api import servicos  # noqa: E402
 from api.db import Banco  # noqa: E402
 from api.migracao_v1 import copiar_banco_v1  # noqa: E402
 from api.migracoes import atualizar  # noqa: E402
 from api.modelos import Categoria, Conta  # noqa: E402
-from api import servicos  # noqa: E402
 
 
 class ErroMigracao(Exception):
@@ -55,7 +54,7 @@ def migrar(origem, destino):
         versao = con.execute("SELECT valor FROM configuracao WHERE chave = 'versao_esquema'").fetchone()
     except sqlite3.DatabaseError as e:
         con.close()
-        raise ErroMigracao(f"{origem} não parece um banco do Meu Dinheiro v1 ({e}).")
+        raise ErroMigracao(f"{origem} não parece um banco do Meu Dinheiro v1 ({e}).") from e
     criado = Path(url.split("///", 1)[1]) if url.startswith("sqlite") else None
     try:
         _copiar(con, url, origem, versao)

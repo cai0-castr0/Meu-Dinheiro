@@ -162,7 +162,7 @@ def _recriar(con, antigas, novas, ajustar):
         novas[n].create(con)
         if linhas[n]:
             colunas = {c.name for c in novas[n].columns}
-            con.execute(novas[n].insert(), [{k: v for k, v in ajustar(l).items() if k in colunas} for l in linhas[n]])
+            con.execute(novas[n].insert(), [{k: v for k, v in ajustar(linha).items() if k in colunas} for linha in linhas[n]])
     _gravar_sequencias(con, seqs)
 
 
@@ -175,7 +175,7 @@ def upgrade():
                                      "criado_em": datetime.now().replace(microsecond=0), "expira_em": None}])
     if con.dialect.name == "postgresql":
         con.execute(sa.text("SELECT setval(pg_get_serial_sequence('usuarios', 'id'), 1)"))
-    _recriar(con, _tabelas(md_antes, False), _tabelas(md_depois, True), lambda l: {**l, "usuario_id": USUARIO_LOCAL})
+    _recriar(con, _tabelas(md_antes, False), _tabelas(md_depois, True), lambda linha: {**linha, "usuario_id": USUARIO_LOCAL})
 
 
 def downgrade():
@@ -186,5 +186,5 @@ def downgrade():
     if outros:
         raise RuntimeError(f"O banco tem {outros} usuário(s) além do local; a versão 0001 só guarda um. "
                            "Apague esses usuários antes de voltar a migração.")
-    _recriar(con, _tabelas(md_depois, True), _tabelas(md_antes, False), lambda l: l)
+    _recriar(con, _tabelas(md_depois, True), _tabelas(md_antes, False), lambda linha: linha)
     usuarios.drop(con)

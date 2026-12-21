@@ -15,8 +15,19 @@ from sqlalchemy import delete, func, select, update
 
 from . import esquemas as e
 from .dinheiro import brl, para_reais
-from .modelos import (AporteMeta, Cartao, Categoria, CompraPlanejada, CompraRapida, Configuracao, Conta, Meta,
-                      Sincronizacao, Transacao, TransacaoIgnorada, Usuario)  # noqa: F401 (Usuario: main.py usa sv.Usuario)
+from .modelos import (
+    AporteMeta,
+    Cartao,
+    Categoria,
+    CompraPlanejada,
+    CompraRapida,
+    Configuracao,
+    Conta,
+    Meta,
+    Sincronizacao,
+    Transacao,
+    TransacaoIgnorada,
+)
 
 
 class ErroDeNegocio(Exception):
@@ -249,7 +260,8 @@ def atualizar_transacao(s, id_, d: e.TransacaoEntrada):
         nova["externo_id"] = antiga_d["externo_id"]
     _aplicar_no_saldo(s, antiga_d, -1)
     _aplicar_no_saldo(s, nova, +1)
-    s.execute(update(Transacao).where(Transacao.id == id_, Transacao.usuario_id == uid(s)).values(**{k: v for k, v in nova.items() if k != "externo_id"}))
+    valores = {k: v for k, v in nova.items() if k != "externo_id"}
+    s.execute(update(Transacao).where(Transacao.id == id_, Transacao.usuario_id == uid(s)).values(**valores))
     return id_
 
 
@@ -274,7 +286,7 @@ def salvar_meta(s, d: e.MetaEntrada, id_=None):
         try:
             inicial = e.ValorInicialMeta.model_validate({"valorAtual": d.valorAtual}).valorAtual or 0
         except ValidationError as erro:
-            raise ErroDeNegocio(erro.errors()[0]["msg"])
+            raise ErroDeNegocio(erro.errors()[0]["msg"]) from erro
         if inicial > d.valorAlvo:
             raise ErroDeNegocio("O valor já guardado não pode ser maior que o valor alvo.")
         meta = Meta(usuario_id=uid(s), titulo=d.titulo, valor_alvo_centavos=d.valorAlvo, categoria=categoria, data_limite=d.dataLimite,
@@ -379,7 +391,8 @@ def apagar_rapida(s, id_):
 
 
 def finalizar_rapidas(s, d: e.FinalizarRapidasEntrada):
-    total = int(s.scalar(select(func.coalesce(func.sum(CompraRapida.valor_real_centavos), 0)).where(CompraRapida.usuario_id == uid(s), CompraRapida.marcado.is_(True))))
+    marcados = (CompraRapida.usuario_id == uid(s), CompraRapida.marcado.is_(True))
+    total = int(s.scalar(select(func.coalesce(func.sum(CompraRapida.valor_real_centavos), 0)).where(*marcados)))
     if total <= 0:
         raise ErroDeNegocio("Nenhum valor informado.")
     criar_transacao(s, e.TransacaoEntrada.model_validate({

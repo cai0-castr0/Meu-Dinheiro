@@ -17,8 +17,7 @@ from functools import lru_cache
 from sqlalchemy import insert
 
 from .config import RAIZ
-from .modelos import (AporteMeta, Cartao, Categoria, CompraPlanejada, CompraRapida, Configuracao, Conta, Meta,
-                      Transacao)
+from .modelos import AporteMeta, Cartao, Categoria, CompraPlanejada, CompraRapida, Configuracao, Conta, Meta, Transacao
 
 ARQUIVO = RAIZ / "js" / "data" / "demo-dados.js"
 

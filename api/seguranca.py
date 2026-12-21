@@ -2,6 +2,7 @@
 import json
 from urllib.parse import unquote
 
+
 async def _responder(send, status, mensagem):
     corpo = json.dumps({"erro": mensagem}, ensure_ascii=False).encode("utf-8")
     await send({"type": "http.response.start", "status": status,

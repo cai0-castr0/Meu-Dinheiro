@@ -23,7 +23,7 @@ def main():
     try:
         config = Config.do_ambiente()
     except ErroConfig as erro:
-        raise SystemExit(f"Configuração inválida: {erro}")
+        raise SystemExit(f"Configuração inválida: {erro}") from erro
     novo = inicializar_banco(config)
     if config.demo:
         print("Banco pronto (MODO=demo: cada conta e cada visitante têm os próprios dados): " + config.url_banco.split("@")[-1])

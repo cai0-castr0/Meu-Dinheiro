@@ -14,13 +14,14 @@ sincronização com o "Banco Exemplo" (nunca com a Pluggy) e limpeza de visitant
 """
 import asyncio
 import logging
-from contextlib import asynccontextmanager
 import mimetypes
+from contextlib import asynccontextmanager
+
 from fastapi import Body, Depends, FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -30,7 +31,7 @@ from . import servicos as sv
 from .config import RAIZ, Config
 from .db import Banco
 from .limites import LimitarPedidos
-from .modelos import USUARIO_LOCAL
+from .modelos import USUARIO_LOCAL, Usuario
 from .seguranca import ProtecoesHttp
 
 log = logging.getLogger("meu_dinheiro")
@@ -163,7 +164,7 @@ def criar_app(config: Config | None = None) -> FastAPI:
                 return funcao(s, *args)
         except (KeyError, TypeError, ValueError) as erro:  # dado malformado (ex.: migração sem um campo)
             log.warning("Dados recusados: %r", erro)
-            raise sv.ErroDeNegocio("Dados inválidos.")
+            raise sv.ErroDeNegocio("Dados inválidos.") from erro
 
     def ler(u, funcao, *args):
         with banco.transacao(escrita=False, usuario_id=u) as s:
@@ -292,7 +293,7 @@ def criar_app(config: Config | None = None) -> FastAPI:
         try:
             return app.state.pluggy.coletar(desde)
         except app.state.pluggy.ErroPluggy as erro:
-            raise sv.ErroDeNegocio(str(erro), 502)
+            raise sv.ErroDeNegocio(str(erro), 502) from erro
 
     app.state.buscar_nos_bancos = buscar_nos_bancos
 
@@ -325,7 +326,7 @@ def criar_app(config: Config | None = None) -> FastAPI:
         @app.get("/api/auth/eu", tags=["login"], summary="Quem é o dono do token")
         def eu(u: int = Depends(usuario)):
             with banco.transacao(escrita=False, usuario_id=None) as s:
-                return auth.descrever(s.get(sv.Usuario, u))
+                return auth.descrever(s.get(Usuario, u))
 
     # ----------------------------------------------------------- site
     @app.get("/", include_in_schema=False)

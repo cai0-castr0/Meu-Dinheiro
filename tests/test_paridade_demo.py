@@ -8,7 +8,6 @@ import subprocess
 import sys
 
 import pytest
-
 from conftest import RAIZ
 
 pytestmark = [pytest.mark.lento, pytest.mark.skipif(shutil.which("node") is None, reason="precisa de Node (roda no CI)")]

@@ -100,7 +100,7 @@ class _Gerador:
     def contas(self):
         nomes = ["Banco Aurora (corrente)", "Banco Horizonte (poupança)", "Carteira"]
         faixas = [(1500, 4000), (2000, 6000), (100, 400)]
-        for nome, (a, b) in zip(nomes, faixas):
+        for nome, (a, b) in zip(nomes, faixas, strict=True):
             inicial = _dinheiro(self.rng, a, b)
             id_ = self.con.execute("INSERT INTO contas (nome, saldo) VALUES (?, 0)", (nome,)).lastrowid
             self.saldos[id_] = inicial
@@ -389,6 +389,7 @@ def exportar_json(banco_path, destino):
 def gerar_v2(saida, semente=42, anos=3, hoje=None, forcar=False):
     """Mesmos dados, no formato da API v2: gera na v1 (temporário) e converte com scripts/migrar_banco_v1.py."""
     import tempfile
+
     from migrar_banco_v1 import migrar
     saida = Path(saida)
     if _dentro_de_dados(saida):

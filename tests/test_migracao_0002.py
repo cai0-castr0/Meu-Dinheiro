@@ -3,10 +3,11 @@ nada, preserva os contadores de id e deixa o banco igual aos modelos (api/modelo
 
 Roda no SQLite e, com MD_TESTE_POSTGRES, também no PostgreSQL. Só dados sintéticos."""
 import pytest
+from conftest import URL_POSTGRES, _url_pg
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import DBAPIError
 
 from api.migracoes import atualizar, voltar
-from conftest import URL_POSTGRES, _url_pg
 
 LINHAS_0001 = [
     "INSERT INTO configuracao (chave, valor) VALUES ('migrado_localstorage', 'nada'), ('pluggy_ultima_data', '2026-12-01')",
@@ -69,7 +70,7 @@ def _foto(url, sem=("usuario_id",)):
             # str(): o SQLite devolve texto e o PostgreSQL, date/datetime; ".000000" é o mesmo instante
             linhas = [{k: (str(v).removesuffix(".000000") if v is not None else None) for k, v in r._mapping.items() if k not in sem}
                       for r in c.execute(text(f"SELECT * FROM {t}"))]
-            foto[t] = sorted(linhas, key=lambda l: sorted((k, v or "") for k, v in l.items()))
+            foto[t] = sorted(linhas, key=lambda linha: sorted((k, v or "") for k, v in linha.items()))
     eng.dispose()
     return foto
 
@@ -92,7 +93,7 @@ def test_sobe_leva_tudo_para_o_usuario_local_e_desce_igual(url):
     antes = _foto(url)
     atualizar(url)  # 0002
     depois = _foto(url, sem=())
-    assert all(l["usuario_id"] == "1" for t in TABELAS for l in depois[t]), "linha sem o usuário local"
+    assert all(linha["usuario_id"] == "1" for t in TABELAS for linha in depois[t]), "linha sem o usuário local"
     assert _foto(url) == antes
     eng = create_engine(url)
     with eng.connect() as c:
@@ -124,10 +125,10 @@ def test_chaves_por_usuario(url):
            "(1, 'mercado', 'Mercado', 'expense', 0, 1), (2, 'mercado', 'Mercado', 'expense', 0, 1)",
            "INSERT INTO contas (usuario_id, nome, saldo_inicial_centavos, saldo_centavos, externo_id) VALUES "
            "(1, 'A', 0, 0, 'mesmo'), (2, 'B', 0, 0, 'mesmo')")
-    with pytest.raises(Exception):
+    with pytest.raises(DBAPIError):
         _rodar(url, "INSERT INTO contas (usuario_id, nome, saldo_inicial_centavos, saldo_centavos, externo_id) VALUES (2, 'C', 0, 0, 'mesmo')")
     # a categoria da transação precisa ser do mesmo usuário (chave estrangeira composta)
-    with pytest.raises(Exception):
+    with pytest.raises(DBAPIError):
         _rodar(url, "INSERT INTO usuarios (id, email, visitante, criado_em) VALUES (3, 'c@exemplo.com', false, '2026-12-21 10:00:00')",
                "INSERT INTO contas (id, usuario_id, nome, saldo_inicial_centavos, saldo_centavos) VALUES (50, 3, 'C', 0, 0)",
                "INSERT INTO transacoes (usuario_id, titulo, data, categoria, tipo, valor_centavos, conta_id) "

@@ -60,9 +60,9 @@ def ler_token(config: Config, token: str):
         dados = jwt.decode(token, config.jwt_segredo, algorithms=[ALGORITMO], options={"require": ["exp", "sub"]})
         return int(dados["sub"])
     except jwt.ExpiredSignatureError:
-        raise NaoAutenticado("Sua sessão expirou. Entre de novo.")
+        raise NaoAutenticado("Sua sessão expirou. Entre de novo.") from None
     except (jwt.InvalidTokenError, ValueError, TypeError):
-        raise NaoAutenticado("Sessão inválida. Entre de novo.")
+        raise NaoAutenticado("Sessão inválida. Entre de novo.") from None
 
 
 def usuario_do_token(s, config: Config, token: str):
@@ -110,7 +110,7 @@ def entrar(s, config: Config, dados):
         if usuario is None:
             raise VerificationError()
     except (VerificationError, InvalidHashError):
-        raise NaoAutenticado("Email ou senha incorretos.")
+        raise NaoAutenticado("Email ou senha incorretos.") from None
     if _hasher.check_needs_rehash(usuario.senha_hash):
         usuario.senha_hash = _hasher.hash(senha)
     return emitir_token(config, usuario)

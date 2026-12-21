@@ -5,7 +5,6 @@ import subprocess
 
 import gerar_demo
 import pytest
-
 from conftest import RAIZ
 
 
