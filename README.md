@@ -78,8 +78,9 @@ js/core/icones.jsx          hooks do React (useState etc.), ícones SVG e <Icon>
 js/core/categorias.js       categorias de receita, catMap, priorityStyle
 js/core/helpers.js          formatMoney, formatDate, todayISO, isCurrentMonth, monthLabel,
                             parseValor (aceita vírgula), valorParaCampo, isoParaBR/brParaISO (datas DD/MM/AAAA)
-js/data/demo.js             modo demonstração: as regras do backend em JS e os dados fictícios
-js/data/api.js              chamadas à API (fetch) e migração do localStorage antigo
+js/data/demo.js             modo demonstração: as regras do backend em JS sobre localStorage
+js/data/demo-dados.js       dados fictícios da demonstração (gerado por scripts/gerar_demo.py)
+js/data/api.js              camada de dados: dois adaptadores (servidor ou navegador) com a mesma interface
 js/components/...           Field, ProgressBar, Toast, ModalShell, OrigemSelect, CampoValor, CampoData,
                             Sidebar, TopBar, TransactionModal
 js/components/graficos.jsx  gráficos das telas (colunas, linha, barras, barra dividida, anel), em HTML/SVG sem biblioteca
@@ -156,8 +157,10 @@ http://localhost:8080/?demo=1), ele entra no modo demonstração:
 - `js/data/demo.js` responde às mesmas chamadas da API no próprio navegador,
   com as **mesmas regras e mensagens de erro** do `backend/repositorio.py` e do
   `backend/sincronizacao.py`, sobre tabelas guardadas na memória.
-- Os dados são fictícios e gerados com datas relativas ao dia em que a página
-  abre (seis meses de movimento até hoje), para os gráficos sempre terem o que mostrar.
+- Os dados são fictícios: dois anos de movimento gerados por `scripts/seed.py`
+  e guardados em `js/data/demo-dados.js` (`py scripts/gerar_demo.py` recria o
+  arquivo). As datas andam em meses inteiros para que o último mês dos dados seja
+  sempre o mês em que a página abre, então os gráficos nunca ficam vazios.
 - O que o visitante muda fica só no navegador dele (localStorage). A faixa
   "Demo" no topo tem o botão **Restaurar dados de exemplo**.
 - A sincronização usa um "Banco Exemplo" inventado: nada sai do navegador.

@@ -161,15 +161,20 @@ Corrige o que corrompe saldo ou derruba a tela, antes de qualquer migração (de
 **Pronto quando:** os `xfail` desses itens passam a verde e o uso pessoal continua funcionando.
 
 ### Fase 3: Front-end: camada de dados e correções de tela
-- [ ] Extrair a camada de acesso a dados (`api.js`) com a interface comum; implementar o adaptador de API e o de `localStorage`.
-- [ ] Garantir que a demo do Pages passe a usar o adaptador de `localStorage` com dados do `seed` (exportado como JSON estático).
-- [ ] Corrigir `formatMoney` (sinal e cor para saldo negativo, item 5).
-- [ ] Permitir períodos maiores que 60 dias e um filtro por intervalo de datas (item 6).
-- [ ] Usar a data local, não UTC, em `todayISO()` (item 15).
-- [ ] Mensagens de erro com ícone adequado e formulário que só fecha após sucesso (item 22).
-- [ ] Tela de erro e README com a porta correta (item 23).
+- [x] Extrair a camada de acesso a dados (`api.js`) com a interface comum; implementar o adaptador de API e o de `localStorage`.
+- [x] Garantir que a demo do Pages passe a usar o adaptador de `localStorage` com dados do `seed` (exportado como JSON estático).
+- [x] Corrigir `formatMoney` (sinal e cor para saldo negativo, item 5).
+- [x] Permitir períodos maiores que 60 dias e um filtro por intervalo de datas (item 6).
+- [x] Usar a data local, não UTC, em `todayISO()` (item 15).
+- [x] Mensagens de erro com ícone adequado e formulário que só fecha após sucesso (item 22).
+- [x] Tela de erro e README com a porta correta (item 23).
 
-> *Fase 0:* os itens 5, 15, 22 e 23 já estão feitos; do 6 já existe "Todo o período", falta o filtro por intervalo de datas. O que sobra de verdade: formalizar os adaptadores e trocar os dados embutidos em `demo.js` pelo JSON do `seed`.
+> *Feito (21/12/2026, branch `fase-3-front-dados`):*
+> - `js/data/api.js`: `adaptadorHttp` (servidor Python) e `adaptadorNavegador` (`demo.js` sobre localStorage), os dois com `requisitar(metodo, caminho, corpo)`; as telas não sabem qual está em uso.
+> - Demo: `scripts/gerar_demo.py` roda o seed (semente 2026, 2 anos) e grava `js/data/demo-dados.js` (um `<script>` comum, sem `fetch`, para abrir até sem servidor). `demo.js` desloca as datas para o mês atual e desfaz nos saldos o que cairia no futuro. A chave do localStorage passou para `meuDinheiroDemo_v2`, então quem já visitou recebe os dados novos.
+> - Transações: opção "Escolher datas…" com campos De/Até (DD/MM/AAAA) e aviso se a inicial for depois da final.
+> - Itens 5, 15, 22 e 23 já estavam feitos (`a7a8151`).
+> - Testes: pytest 111 + 4 xfail; e2e no Chrome 11 de 11 (dois novos: dados do seed na demo e filtro por intervalo); paridade demo × servidor 3.000 pedidos sem diferença.
 
 **Pronto quando:** a demo do Pages e o uso pessoal passam pelo mesmo código de front.
 
