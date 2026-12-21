@@ -189,6 +189,45 @@ await passo("Demo: celular (390 px) abre o menu e troca de tela", async () => {
   esperar(erros.length === 0, "erros no console: " + erros.join(" | "));
   await ctx.close();
 });
+await passo("Demo: dados do seed com 2 anos, o último mês é o mês atual", async () => {
+  const ctx = await navegador.newContext();
+  const { pagina } = await prepararPagina(ctx);
+  await pagina.goto(URL_DEMO);
+  await pagina.getByText("Demonstração com dados fictícios").waitFor({ timeout: 15000 });
+  const estado = await pagina.evaluate(() => demoRequisicao("GET", "/estado"));
+  const datas = estado.transacoes.map((t) => t.data).sort();
+  const hoje = await pagina.evaluate(() => todayISO());
+  esperar(estado.contas.some((c) => c.nome === "Banco Aurora (corrente)"), "contas do seed não apareceram");
+  esperar(datas[datas.length - 1] <= hoje, "transação no futuro: " + datas[datas.length - 1]);
+  esperar(datas[datas.length - 1].slice(0, 7) === hoje.slice(0, 7) || Number(hoje.slice(8)) <= 3, "o mês atual ficou sem transações");
+  esperar(datas[0] < hoje.slice(0, 4) - 1 + hoje.slice(4), "menos de 2 anos de dados: " + datas[0]);
+  for (const m of estado.metas) esperar(Math.abs(m.valorAtual - m.aportes.reduce((s, a) => s + a.valor, 0)) < 0.01, "meta incoerente: " + m.titulo);
+  await ctx.close();
+});
+await passo("Transações: filtro por intervalo de datas", async () => {
+  const ctx = await navegador.newContext();
+  const { pagina, erros } = await prepararPagina(ctx);
+  await pagina.goto(URL_DEMO);
+  await pagina.getByText("Demonstração com dados fictícios").waitFor({ timeout: 15000 });
+  await pagina.locator("nav button", { hasText: "Transações" }).click();
+  await pagina.locator("select").first().selectOption("intervalo");
+  const caixa = pagina.getByLabel("Intervalo de datas");
+  const campos = caixa.getByPlaceholder("DD/MM/AAAA");
+  const hoje = await pagina.evaluate(() => todayISO());
+  const ano = Number(hoje.slice(0, 4)) - 1;
+  await campos.nth(0).fill(`0103${ano}`);
+  await campos.nth(1).fill(`3103${ano}`);
+  await pagina.waitForTimeout(300);
+  const datas = await pagina.locator("[data-data]").evaluateAll((els) => els.map((e) => e.dataset.data));
+  const fora = datas.filter((d) => d < `${ano}-03-01` || d > `${ano}-03-31`);
+  esperar(datas.length > 0, "nenhuma linha na lista");
+  esperar(fora.length === 0, "datas fora do intervalo: " + fora.slice(0, 3).join(", "));
+  await campos.nth(0).fill(`3103${ano}`);
+  await campos.nth(1).fill(`0103${ano}`);
+  await caixa.getByText("A data inicial é depois da final.").waitFor({ timeout: 3000 });
+  esperar(erros.length === 0, "erros no console: " + erros.join(" | "));
+  await ctx.close();
+});
 if (process.env.FOTOS) await passo("Demo: fotos de todas as telas (computador e celular) em " + process.env.FOTOS, async () => {
   for (const [nome, viewport] of [["pc", { width: 1366, height: 900 }], ["celular", { width: 390, height: 844 }]]) {
     const ctx = await navegador.newContext({ viewport, deviceScaleFactor: 1 });

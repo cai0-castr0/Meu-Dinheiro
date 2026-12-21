@@ -4,7 +4,7 @@ function diasEntre(a, b) { return Math.round((Date.UTC(b.getFullYear(), b.getMon
 function ddmm(d) { return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0"); }
 /* Resultado (entradas menos saídas) acumulado ao longo do período filtrado.
    Até 31 dias mostra dia a dia; até 120 dias, por semana; depois por mês (ou por ano, se for muito longo). */
-function resultadoAcumulado(lista, periodo) {
+function resultadoAcumulado(lista, periodo, intervalo = {}) {
   if (!lista.length) return [];
   const datas = lista.map((t) => new Date(t.data + "T00:00:00"));
   const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
@@ -15,6 +15,11 @@ function resultadoAcumulado(lista, periodo) {
     inicio = new Date(mes.ano, mes.mes - 1, 1);
     const ultimoDia = new Date(mes.ano, mes.mes, 0);
     fim = ultimoDia < hoje ? ultimoDia : new Date(Math.max(hoje.getTime(), ...datas.map((d) => d.getTime())));
+  } else if (periodo === "intervalo") {
+    // intervalo escolhido: começa em "De" (ou na transação mais antiga) e vai até "Até" (ou a mais nova)
+    inicio = intervalo.de ? new Date(intervalo.de + "T00:00:00") : new Date(Math.min(...datas));
+    fim = intervalo.ate ? new Date(intervalo.ate + "T00:00:00") : new Date(Math.max(...datas.map((d) => d.getTime())));
+    if (fim < inicio) return [];
   } else {
     if (periodo === "tudo") inicio = new Date(Math.min(...datas));
     else { inicio = new Date(hoje); inicio.setDate(inicio.getDate() - Number(periodo)); }
@@ -45,11 +50,12 @@ function resultadoAcumulado(lista, periodo) {
   let acumulado = 0;
   return baldes.map((b, i) => { acumulado += somas[i]; return { ...b, valor: Math.round(acumulado * 100) / 100 }; });
 }
-/* periodo pode ser um número de dias, "tudo" ou um mês: "mes:2026-12". */
+/* periodo pode ser um número de dias, "tudo", "intervalo" (datas De/Até) ou um mês: "mes:2026-12". */
 function mesDoPeriodo(periodo) {
   const m = /^mes:(\d{4})-(\d{2})$/.exec(periodo || "");
   return m ? { chave: m[1] + "-" + m[2], ano: Number(m[1]), mes: Number(m[2]) } : null;
 }
+const FILTRO_DATA_CLS = "w-full bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2.5 py-2 text-sm outline-none";
 function todayISOde(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
 /* filtroInicial (opcional) chega quando se vem de outra tela, ex.: clicar em "Saídas" na Visão geral
    abre aqui com { tipo: "expense", periodo: "mes:2026-12" }. */
@@ -59,6 +65,8 @@ function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransa
   const [fOrigem, setFOrigem] = useState(fi.origem || "todas");
   const [fTipo, setFTipo] = useState(fi.tipo || "todas");
   const [fCategoria, setFCategoria] = useState(fi.categoria || "todas");
+  const [intervalo, setIntervalo] = useState({ de: fi.de || "", ate: fi.ate || "" });
+  const intervaloInvertido = periodo === "intervalo" && intervalo.de && intervalo.ate && intervalo.de > intervalo.ate;
   const mesAtual = "mes:" + chaveMes(new Date());
   const mesFiltro = mesDoPeriodo(periodo);
   const [modal, setModal] = useState(null);
@@ -69,13 +77,17 @@ function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransa
     return transacoes.filter((t) => {
       const d = new Date(t.data + "T00:00:00");
       if (mesFiltro) { if (t.data.slice(0, 7) !== mesFiltro.chave) return false; }
+      else if (periodo === "intervalo") {
+        if (intervalo.de && t.data < intervalo.de) return false;
+        if (intervalo.ate && t.data > intervalo.ate) return false;
+      }
       else if (periodo !== "tudo" && d < cutoff) return false;
       if (fOrigem !== "todas" && t.origemTipo + ":" + t.origemId !== fOrigem) return false;
       if (fTipo !== "todas" && t.tipo !== fTipo) return false;
       if (fCategoria !== "todas" && t.categoria !== fCategoria) return false;
       return true;
     }).sort((a, b) => b.data.localeCompare(a.data) || b.id - a.id);
-  }, [transacoes, periodo, fOrigem, fTipo, fCategoria]);
+  }, [transacoes, periodo, intervalo, fOrigem, fTipo, fCategoria]);
   const graficos = useMemo(() => {
     const entradas = filtered.filter((t) => t.tipo === "income").reduce((s, t) => s + t.valor, 0);
     const saidas = filtered.filter((t) => t.tipo === "expense").reduce((s, t) => s + t.valor, 0);
@@ -88,16 +100,25 @@ function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransa
       return { ...it, detalhes: maioresTransacoes(lista, 4, it.cor), restantes: Math.max(0, lista.length - 4),
                onVerMais: it.chave && fCategoria !== it.chave ? () => { setFTipo(tipoCat); setFCategoria(it.chave); } : undefined };
     });
-    return { entradas, saidas, tipoCat, pontos: resultadoAcumulado(filtered, periodo), categorias: porCategoria };
-  }, [filtered, periodo, fTipo, fCategoria, categorias]);
+    return { entradas, saidas, tipoCat, pontos: resultadoAcumulado(filtered, periodo, intervalo), categorias: porCategoria };
+  }, [filtered, periodo, intervalo, fTipo, fCategoria, categorias]);
   return (
     <div className="flex flex-col gap-5">
       <div className="rounded-2xl border border-[#1E3D36] bg-[#12241F] p-4 flex flex-wrap items-center gap-2">
         <select value={periodo} onChange={(e) => setPeriodo(e.target.value)} className="bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2.5 py-2 text-sm outline-none">
-          <option value="7">Últimos 7 dias</option><option value="15">Últimos 15 dias</option><option value="30">Últimos 30 dias</option><option value="60">Últimos 60 dias</option><option value="90">Últimos 90 dias</option><option value="365">Último ano</option><option value="tudo">Todo o período</option>
+          <option value="7">Últimos 7 dias</option><option value="15">Últimos 15 dias</option><option value="30">Últimos 30 dias</option><option value="60">Últimos 60 dias</option><option value="90">Últimos 90 dias</option><option value="365">Último ano</option><option value="tudo">Todo o período</option><option value="intervalo">Escolher datas…</option>
           <option value={mesAtual}>Este mês ({monthLabel()})</option>
           {mesFiltro && periodo !== mesAtual && <option value={periodo}>{nomeMes(new Date(mesFiltro.ano, mesFiltro.mes - 1, 1))}</option>}
         </select>
+        {periodo === "intervalo" && (
+          <div className="flex items-center gap-2 text-sm text-[#F1E9D8]/60" aria-label="Intervalo de datas">
+            <span>De</span>
+            <div className="w-40"><CampoData valor={intervalo.de} onChange={(de) => setIntervalo((v) => ({ ...v, de }))} className={FILTRO_DATA_CLS} /></div>
+            <span>até</span>
+            <div className="w-40"><CampoData valor={intervalo.ate} onChange={(ate) => setIntervalo((v) => ({ ...v, ate }))} className={FILTRO_DATA_CLS} /></div>
+            {intervaloInvertido && <span role="alert" className="text-[#E0847F] text-xs">A data inicial é depois da final.</span>}
+          </div>
+        )}
         <select value={fOrigem} onChange={(e) => setFOrigem(e.target.value)} className="bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2.5 py-2 text-sm outline-none">
           <option value="todas">Todas as origens</option>
           <optgroup label="Contas">{contas.map((c) => <option key={"c" + c.id} value={"conta:" + c.id}>{c.nome}</option>)}</optgroup>
@@ -128,7 +149,7 @@ function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransa
           const cat = cats[t.categoria] || { label: t.categoria, color: "#9AA5A3" };
           const positive = t.tipo === "income";
           return (
-            <div key={t.id} className="flex items-center gap-3 px-3 py-3 hover:bg-white/[0.02] transition">
+            <div key={t.id} data-data={t.data} className="flex items-center gap-3 px-3 py-3 hover:bg-white/[0.02] transition">
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 min-w-0"><span className="text-sm truncate">{t.titulo}</span>{t.sincronizada && <SeloBanco />}</div>
                 <div className="flex items-center gap-2 mt-1 flex-wrap text-xs text-[#F1E9D8]/50">
