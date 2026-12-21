@@ -40,3 +40,8 @@ __pycache__/
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Analytics (saídas geradas)
+analytics/saida/
+*.parquet
+*.duckdb

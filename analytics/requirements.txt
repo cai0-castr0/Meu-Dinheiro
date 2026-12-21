@@ -1,0 +1,10 @@
+# Meu Dinheiro Analytics: ETL, consultas e painel (é o que o Streamlit Community Cloud instala).
+# A orquestração com Prefect fica em requirements-fluxo.txt.
+-r ../requirements.txt
+pandas>=2.2
+pyarrow>=17
+duckdb>=1.1
+streamlit>=1.50
+altair>=5
+psycopg[binary]>=3.2
+Faker>=30
