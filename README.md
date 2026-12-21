@@ -1,5 +1,8 @@
 # Meu Dinheiro — Painel financeiro
 
+[![CI](https://github.com/cai0-castr0/Meu-Dinheiro/actions/workflows/ci.yml/badge.svg)](https://github.com/cai0-castr0/Meu-Dinheiro/actions/workflows/ci.yml)
+[![Cobertura](https://raw.githubusercontent.com/cai0-castr0/Meu-Dinheiro/selos/cobertura.svg)](https://github.com/cai0-castr0/Meu-Dinheiro/actions/workflows/ci.yml)
+
 Painel pessoal de finanças em HTML, CSS e JavaScript (React via CDN), com os
 dados guardados num banco **SQLite** de verdade, servido por um back-end
 pequeno em **Python** (só biblioteca padrão, nada para instalar). Sincroniza
@@ -299,7 +302,7 @@ que recebem a fixture `api` aparecem duas vezes, `[v1]` e `[v2]`.
 py -m pip install -r requirements-dev.txt
 py -m pytest                       # tudo (≈ 40 s)
 py -m pytest -m "not lento"        # pula concorrência e volume
-py -m pytest --cov=backend --cov=scripts    # com cobertura
+py -m pytest --cov=api --cov=backend --cov=scripts    # com cobertura
 ```
 
 | Arquivo | O que cobre |
@@ -320,6 +323,7 @@ py -m pytest --cov=backend --cov=scripts    # com cobertura
 | `test_migracao_0002.py` | migração multiusuário: leva tudo para o usuário local, volta igual, preserva os ids e bate com os modelos |
 | `test_autenticacao.py` | MODO=demo: login, token vencido ou falso, isolamento entre usuários, visitante e limpeza, limites, CORS |
 | `test_sincronizacao.py` | gravação da sincronização com os bancos nas duas versões |
+| `test_ferramentas_ci.py` | trava que recusa `dados/`, bancos e `.env` no git; selo de cobertura |
 
 Para rodar a v2 também no PostgreSQL, aponte `MD_TESTE_POSTGRES` para um banco de
 administração (cada teste cria e apaga o seu):
@@ -331,14 +335,35 @@ teste passa e o pytest avisa para tirar a marcação.
 
 Sem pytest, o teste do servidor também roda só com o Python:
 `py -m unittest discover -s tests -p "test_servidor.py"`.
-Com Node (fora do seu PC, por exemplo no CI), depois de `npm install sql.js@1.17.0 playwright-core`:
+Com Node (fora do seu PC, por exemplo no CI), depois de `npm ci` (o `package.json`
+só tem as bibliotecas dos testes; o painel continua sem build):
 
 ```
+npm run css                              # CSS do Tailwind para o teste sem internet
+TAILWIND_CSS=node_modules/.tw.css npm run e2e
 node tests/paridade-demo.mjs 4000        # demo (sql.js) x API v2 com pedidos aleatórios
 node tests/paridade-demo.mjs 4000 1 --seed   # o mesmo, começando dos dados da demo
 node tests/e2e-navegador.mjs             # navegador automático (precisa de playwright-core)
 API=v2 node tests/e2e-navegador.mjs      # o mesmo, com o modo pessoal na API v2
 ```
+
+## CI e qualidade
+
+Todo push e pull request roda o [workflow de CI](.github/workflows/ci.yml) no GitHub Actions:
+
+| Etapa | O que faz |
+|---|---|
+| `lint` | `ruff check .` (regras em `ruff.toml`) e `scripts/checar_dados.py`, que reprova se o git rastrear algo em `dados/`, um banco SQLite ou um `.env` |
+| `testes` | a suíte inteira no SQLite (v1 e v2) com cobertura e a v2 de novo num PostgreSQL 16 |
+| `navegador` | paridade da demo (sql.js) com a API v2 e o teste no Chrome, com o servidor v1 e com a API v2 |
+| `docker` | `docker compose build` e `up`, e confere que a API pede login e que o visitante entra |
+| `selo` | só na `main`: grava o selo de cobertura no branch `selos` (é o selo lá em cima) |
+
+A demo do GitHub Pages continua sendo publicada direto da `main`: o merge na `main`
+publica a demo, e o CI é o que garante que só chega lá o que passou nos testes.
+
+Ganchos de commit (opcional, no seu PC): `py -m pip install pre-commit` e
+`pre-commit install`. A cada commit eles rodam o ruff e a mesma trava de `dados/`.
 
 ## Dados fictícios (seed)
 
