@@ -1,0 +1,38 @@
+# Sobe a API v2 em MODO=demo (login, "Entrar como visitante") com um PostgreSQL:
+#
+#     cp .env.example .env     # e troque JWT_SEGREDO e POSTGRES_SENHA
+#     docker compose up
+#
+# Depois abra http://localhost:8000 (documentação da API em http://localhost:8000/docs).
+# Os dados ficam no volume "banco" do Docker; `docker compose down -v` apaga tudo.
+# Isto não mexe no seu uso pessoal (py servidor.py ou py -m api) nem em dados/.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: meu_dinheiro
+      POSTGRES_USER: meu_dinheiro
+      POSTGRES_PASSWORD: ${POSTGRES_SENHA:?defina POSTGRES_SENHA no .env (veja .env.example)}
+    volumes:
+      - banco:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U meu_dinheiro -d meu_dinheiro"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      MODO: demo
+      DATABASE_URL: postgresql+psycopg://meu_dinheiro:${POSTGRES_SENHA}@db:5432/meu_dinheiro
+      JWT_SEGREDO: ${JWT_SEGREDO:?defina JWT_SEGREDO no .env (veja .env.example)}
+      CORS_ORIGENS: ${CORS_ORIGENS:-}
+    ports:
+      - "127.0.0.1:8000:8000"   # só este computador acessa
+
+volumes:
+  banco:

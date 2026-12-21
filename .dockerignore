@@ -1,0 +1,18 @@
+# Nada pessoal entra na imagem: o banco de verdade, credenciais e o .env ficam de fora.
+dados/
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite3
+.git/
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+htmlcov/
+.coverage
+tests/
+testes/
+meu-dinheiro.html
