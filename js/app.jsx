@@ -7,6 +7,8 @@ function App() {
   const [dados, setDados] = useState(ESTADO_VAZIO);
   const [carregando, setCarregando] = useState(true);
   const [erroConexao, setErroConexao] = useState("");
+  const [precisaEntrar, setPrecisaEntrar] = useState(null); // API em MODO=demo pediu login: a mensagem dela
+  const [sessao, setSessao] = useState(() => (MODO_DEMO ? null : api.auth.sessao()));
   const [activeTab, setActiveTab] = useState("overview");
   const [filtroTransacoes, setFiltroTransacoes] = useState(null); // filtro com que a tela de Transações abre
   const [novaTransacao, setNovaTransacao] = useState(false);
@@ -17,16 +19,21 @@ function App() {
 
   const recarregar = async () => { const e = await api.estado(); setDados(e); return e; };
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const e = await recarregar();
-        if (await migrarLocalStorageSePreciso(e)) { await recarregar(); avisar("Dados antigos do navegador migrados para o banco."); }
-        setErroConexao("");
-      } catch (err) { setErroConexao(err.message); }
-      setCarregando(false);
-    })();
-  }, []);
+  const abrir = async () => {
+    try {
+      const e = await recarregar();
+      if (await migrarLocalStorageSePreciso(e)) { await recarregar(); avisar("Dados antigos do navegador migrados para o banco."); }
+      setErroConexao("");
+      setPrecisaEntrar(null);
+    } catch (err) {
+      if (err instanceof ErroPrecisaEntrar) { setPrecisaEntrar(sessao ? err.message : ""); setSessao(null); }
+      else setErroConexao(err.message);
+    }
+    setCarregando(false);
+  };
+  useEffect(() => { abrir(); }, []);
+  const aoEntrar = async () => { setSessao(api.auth.sessao()); setActiveTab("overview"); await abrir(); };
+  const sair = () => { api.auth.sair(); setSessao(null); setDados(ESTADO_VAZIO); setPrecisaEntrar(""); };
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.erro ? 5000 : 2600); return () => clearTimeout(t); }, [toast]);
   const avisar = (texto) => setToast({ texto, erro: false });
   const avisarErro = (texto) => setToast({ texto, erro: true });
@@ -39,6 +46,7 @@ function App() {
     try {
       resposta = await acao();
     } catch (err) {
+      if (err instanceof ErroPrecisaEntrar) { setSessao(null); setPrecisaEntrar(err.message); return false; }
       avisarErro(err.message);
       try { await recarregar(); } catch (e) { /* mantém o que está na tela */ }
       return false;
@@ -117,6 +125,8 @@ function App() {
   );
 
   if (carregando) return <div className="min-h-screen flex items-center justify-center text-[#F1E9D8]/60">Carregando dados do banco…</div>;
+  if (precisaEntrar !== null) return <TelaEntrar aviso={precisaEntrar} onEntrou={aoEntrar} />;
+
   if (erroConexao) return (
     <div className="min-h-screen flex items-center justify-center px-6">
       <div className="max-w-md text-center space-y-3">
@@ -132,6 +142,7 @@ function App() {
       <Sidebar active={activeTab} onSelect={trocarTela} open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6">
         {MODO_DEMO && <FaixaDemo onRestaurar={handleRestaurarDemo} />}
+        {!MODO_DEMO && sessao && <FaixaSessao sessao={sessao} onSair={sair} />}
         <TopBar title={currentTab.label} onMenuClick={() => setSidebarOpen(true)} acao={botaoNovaTransacao} />
         <ErrorBoundary chave={activeTab}>
         {/* a chave inclui o filtro: vir de outro atalho com outro filtro recria a tela de Transações */}

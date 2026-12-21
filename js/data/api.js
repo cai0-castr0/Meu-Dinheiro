@@ -8,16 +8,33 @@
    - adaptadorNavegador: js/data/demo.js, que repete as regras do servidor em JavaScript
      sobre dados fictícios guardados no localStorage. É a demo do GitHub Pages (ou ?demo=1).
 
-   As telas nunca sabem qual dos dois está em uso. */
+   As telas nunca sabem qual dos dois está em uso.
+
+   Login: só existe quando a API roda com MODO=demo (docker compose). Aí toda rota pede um
+   token; ele fica em localStorage (sessaoApi) e vai no cabeçalho Authorization. Se a API
+   responder 401 com precisaEntrar, o painel mostra a tela de entrar (ErroPrecisaEntrar).
+   No uso pessoal (MODO=local) e na demo do navegador não há login nenhum. */
+
+const SESSAO_CHAVE = "meuDinheiroSessao";
+const sessaoApi = {
+  ler() { try { return JSON.parse(localStorage.getItem(SESSAO_CHAVE) || "null"); } catch (e) { return null; } },
+  gravar(s) { try { localStorage.setItem(SESSAO_CHAVE, JSON.stringify(s)); } catch (e) { /* aba anônima cheia */ } },
+  apagar() { try { localStorage.removeItem(SESSAO_CHAVE); } catch (e) {} },
+};
+class ErroPrecisaEntrar extends Error {}
 
 const adaptadorHttp = {
   nome: "servidor",
   async requisitar(metodo, caminho, corpo) {
     let resposta;
     try {
+      const cabecalhos = {};
+      if (corpo !== undefined) cabecalhos["Content-Type"] = "application/json";
+      const sessao = sessaoApi.ler();
+      if (sessao && sessao.token) cabecalhos.Authorization = "Bearer " + sessao.token;
       resposta = await fetch("/api" + caminho, {
         method: metodo,
-        headers: corpo !== undefined ? { "Content-Type": "application/json" } : undefined,
+        headers: cabecalhos,
         body: corpo !== undefined ? JSON.stringify(corpo) : undefined,
       });
     } catch (e) {
@@ -25,6 +42,10 @@ const adaptadorHttp = {
     }
     let dados = null;
     try { dados = await resposta.json(); } catch (e) { /* resposta sem JSON */ }
+    if (resposta.status === 401 && dados && dados.precisaEntrar) {
+      if (!caminho.startsWith("/auth/")) sessaoApi.apagar(); // token vencido ou visitante que acabou
+      throw new ErroPrecisaEntrar(dados.erro);
+    }
     if (!resposta.ok) throw new Error((dados && dados.erro) || "Erro " + resposta.status + " no servidor.");
     if (dados === null || typeof dados !== "object") throw new Error("O servidor mandou uma resposta que o painel não entende.");
     return dados;
@@ -73,7 +94,21 @@ const api = {
 
   // busca contas, cartões e transações nos bancos (Pluggy) e grava no banco local
   sincronizar: () => apiRequest("POST", "/sincronizar"),
+
+  // login (só com a API em MODO=demo): guardam a sessão devolvida pela API
+  auth: {
+    entrar: (email, senha) => adaptadorHttp.requisitar("POST", "/auth/entrar", { email, senha }).then(guardarSessao),
+    cadastrar: (email, senha) => adaptadorHttp.requisitar("POST", "/auth/cadastro", { email, senha }).then(guardarSessao),
+    visitante: () => adaptadorHttp.requisitar("POST", "/auth/visitante").then(guardarSessao),
+    sair: () => sessaoApi.apagar(),
+    sessao: () => sessaoApi.ler(),
+  },
 };
+
+function guardarSessao(resposta) {
+  sessaoApi.gravar({ token: resposta.token, expiraEm: resposta.expiraEm, usuario: resposta.usuario });
+  return resposta;
+}
 
 /* ---------- migração única dos dados que a versão antiga guardava no navegador ---------- */
 const LOCALSTORAGE_ANTIGO = "meuDinheiroDB_etapa1";
