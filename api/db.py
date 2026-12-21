@@ -12,6 +12,8 @@ from contextlib import contextmanager
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
+from .modelos import USUARIO_LOCAL
+
 ESPERA_TRAVA = 30  # segundos
 
 
@@ -38,6 +40,15 @@ def criar_engine(url):
     return create_engine(url, pool_pre_ping=True)
 
 
+@event.listens_for(Session, "before_flush")
+def _dono_das_linhas_novas(sessao, _contexto, _instancias):
+    """Linha nova sem usuario_id fica com o dono da sessão (nunca com outro usuário)."""
+    dono = sessao.info.get("usuario_id")
+    for obj in sessao.new:
+        if hasattr(obj, "usuario_id") and getattr(obj, "usuario_id", None) is None and dono is not None:
+            obj.usuario_id = dono
+
+
 class Banco:
     def __init__(self, url):
         self.url = url
@@ -50,9 +61,15 @@ class Banco:
         return self.url.startswith("sqlite")
 
     @contextmanager
-    def transacao(self, escrita=True) -> Session:
-        """Tudo dentro do bloco é gravado junto, ou nada se der erro."""
+    def transacao(self, escrita=True, usuario_id=USUARIO_LOCAL) -> Session:
+        """Tudo dentro do bloco é gravado junto, ou nada se der erro.
+
+        usuario_id: dono dos dados que a sessão lê e grava (servicos.uid). O padrão é o
+        usuário local (MODO=local); no MODO=demo main.py passa o do token. None = sessão
+        sem dono (só para tarefas que mexem em usuários, como a limpeza de visitantes)."""
         sessao = (self._escrita if escrita else self._leitura)()
+        if usuario_id is not None:
+            sessao.info["usuario_id"] = usuario_id
         try:
             with sessao.begin():
                 yield sessao

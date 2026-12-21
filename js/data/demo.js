@@ -30,7 +30,9 @@ const Demo = (() => {
   const VALOR_MAXIMO = 1000000000;   // R$ 1 bilhão
   const TAMANHO_TEXTO = 120;
   const ID_MAXIMO = 2 ** 31 - 1;
-  const TABELAS = ["configuracao", "categorias", "contas", "cartoes", "metas", "transacoes", "aportes_meta",
+  // A demo tem um usuário só: o 1, o mesmo "usuário local" da API no MODO=local. Toda linha
+  // nova é gravada com usuario_id 1 (as tabelas são as da API, que têm essa coluna).
+  const TABELAS = ["usuarios", "configuracao", "categorias", "contas", "cartoes", "metas", "transacoes", "aportes_meta",
                    "compras_planejadas", "compras_rapidas", "sincronizacoes", "transacoes_ignoradas"];
 
   class ErroDeNegocio extends Error {
@@ -96,7 +98,7 @@ const Demo = (() => {
   function inserir(sql, params) { executar(sql, params); return valor("SELECT last_insert_rowid() AS id"); }
   const lerConfig = (chave) => valor("SELECT valor FROM configuracao WHERE chave = ?", [chave]);
   function gravarConfig(chave, v) {
-    executar("INSERT INTO configuracao (chave, valor) VALUES (?, ?) ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor", [chave, String(v)]);
+    executar("INSERT INTO configuracao (usuario_id, chave, valor) VALUES (1, ?, ?) ON CONFLICT (usuario_id, chave) DO UPDATE SET valor = excluded.valor", [chave, String(v)]);
   }
 
   /* --------------------------------------------------------------- validação
@@ -210,7 +212,7 @@ const Demo = (() => {
     if (saldo === null && saldoInicial === null) throw new ErroDeNegocio("O campo 'saldo' é obrigatório.");
     if (id === null) {
       const inicial = saldoInicial !== null ? saldoInicial : saldo;
-      return inserir("INSERT INTO contas (nome, saldo_inicial_centavos, saldo_centavos) VALUES (?, ?, ?)", [nome, inicial, inicial]);
+      return inserir("INSERT INTO contas (usuario_id, nome, saldo_inicial_centavos, saldo_centavos) VALUES (1, ?, ?, ?)", [nome, inicial, inicial]);
     }
     const conta = buscar("contas", id);
     let { saldo_inicial_centavos: ini, saldo_centavos: atual } = conta;
@@ -238,7 +240,7 @@ const Demo = (() => {
     const usado = usadoInformado || 0;
     if (usado > total) throw new ErroDeNegocio("O limite utilizado não pode ser maior que o limite total.");
     if (id === null)
-      return inserir("INSERT INTO cartoes (nome, limite_total_centavos, limite_usado_centavos, fechamento, vencimento) VALUES (?, ?, ?, ?, ?)",
+      return inserir("INSERT INTO cartoes (usuario_id, nome, limite_total_centavos, limite_usado_centavos, fechamento, vencimento) VALUES (1, ?, ?, ?, ?, ?)",
                      [nome, total, usado, fechamento, vencimento]);
     buscar("cartoes", id);
     executar("UPDATE cartoes SET nome = ?, limite_total_centavos = ?, limite_usado_centavos = ?, fechamento = ?, vencimento = ? WHERE id = ?",
@@ -295,7 +297,7 @@ const Demo = (() => {
     const tx = lerTransacao(d);
     categoria(tx.categoria, tx.tipo);
     aplicarNoSaldo(tx, +1);
-    return inserir("INSERT INTO transacoes (titulo, data, categoria, tipo, valor_centavos, conta_id, cartao_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    return inserir("INSERT INTO transacoes (usuario_id, titulo, data, categoria, tipo, valor_centavos, conta_id, cartao_id) VALUES (1, ?, ?, ?, ?, ?, ?, ?)",
                    [tx.titulo, tx.data, tx.categoria, tx.tipo, tx.valor_centavos, tx.conta_id, tx.cartao_id]);
   }
   function atualizarTransacao(id, d) {
@@ -319,7 +321,7 @@ const Demo = (() => {
     if (!antiga) throw new ErroDeNegocio("Transação não encontrada.", 404);
     executar("DELETE FROM transacoes WHERE id = ?", [id]);
     aplicarNoSaldo(antiga, -1);
-    if (antiga.externo_id) executar("INSERT OR IGNORE INTO transacoes_ignoradas (externo_id) VALUES (?)", [antiga.externo_id]);
+    if (antiga.externo_id) executar("INSERT OR IGNORE INTO transacoes_ignoradas (usuario_id, externo_id) VALUES (1, ?)", [antiga.externo_id]);
   }
 
   /* ------------------------------------------------------------------- metas
@@ -335,10 +337,10 @@ const Demo = (() => {
       try { inicial = dinheiro({ valorAtual: d.valorAtual }, "valorAtual", { obrigatorio: false, minimo: 0 }) || 0; }
       catch (e) { throw new ErroDeNegocio(e.mensagem); }
       if (inicial > d.valorAlvo) throw new ErroDeNegocio("O valor já guardado não pode ser maior que o valor alvo.");
-      const nova = inserir("INSERT INTO metas (titulo, valor_alvo_centavos, categoria, data_limite, prioridade) VALUES (?, ?, ?, ?, ?)",
+      const nova = inserir("INSERT INTO metas (usuario_id, titulo, valor_alvo_centavos, categoria, data_limite, prioridade) VALUES (1, ?, ?, ?, ?, ?)",
                            [d.titulo, d.valorAlvo, cat, d.dataLimite, d.prioridade]);
       if (inicial > 0) // o valor já guardado vira o primeiro aporte, sem conta
-        executar("INSERT INTO aportes_meta (meta_id, conta_id, data, valor_centavos) VALUES (?, NULL, ?, ?)", [nova, hoje(), inicial]);
+        executar("INSERT INTO aportes_meta (usuario_id, meta_id, conta_id, data, valor_centavos) VALUES (1, ?, NULL, ?, ?)", [nova, hoje(), inicial]);
       return nova;
     }
     buscar("metas", id);
@@ -376,7 +378,7 @@ const Demo = (() => {
     if (aplicado <= 0) throw new ErroDeNegocio("Essa meta já foi atingida.");
     if (aplicado > conta.saldo_centavos) throw new ErroDeNegocio(`Saldo insuficiente na conta: disponível ${brl(Math.max(0, conta.saldo_centavos))}.`);
     executar("UPDATE contas SET saldo_centavos = saldo_centavos - ? WHERE id = ?", [aplicado, contaId]);
-    executar("INSERT INTO aportes_meta (meta_id, conta_id, data, valor_centavos) VALUES (?, ?, ?, ?)", [metaId, contaId, hoje(), aplicado]);
+    executar("INSERT INTO aportes_meta (usuario_id, meta_id, conta_id, data, valor_centavos) VALUES (1, ?, ?, ?, ?)", [metaId, contaId, hoje(), aplicado]);
     return paraReais(aplicado);
   }
 
@@ -390,7 +392,7 @@ const Demo = (() => {
     const comprado = verdadeiro(dados.comprado);
     const valores = [nome, categoria(cat, "expense"), estimado, desejada, prio, comprado];
     if (id === null)
-      return inserir("INSERT INTO compras_planejadas (nome, categoria, valor_estimado_centavos, data_desejada, prioridade, comprado) VALUES (?, ?, ?, ?, ?, ?)", valores);
+      return inserir("INSERT INTO compras_planejadas (usuario_id, nome, categoria, valor_estimado_centavos, data_desejada, prioridade, comprado) VALUES (1, ?, ?, ?, ?, ?, ?)", valores);
     buscar("compras_planejadas", id);
     executar("UPDATE compras_planejadas SET nome = ?, categoria = ?, valor_estimado_centavos = ?, data_desejada = ?, prioridade = ?, comprado = ? WHERE id = ?",
              [...valores, id]);
@@ -404,7 +406,7 @@ const Demo = (() => {
     const nome = texto(dados, "nome");
     const quantidade = inteiro(dados, "quantidade", 1);
     if (quantidade < 1) throw new ErroDeNegocio("A quantidade precisa ser pelo menos 1.");
-    return inserir("INSERT INTO compras_rapidas (nome, quantidade, marcado) VALUES (?, ?, 0)", [nome, quantidade]);
+    return inserir("INSERT INTO compras_rapidas (usuario_id, nome, quantidade, marcado) VALUES (1, ?, ?, 0)", [nome, quantidade]);
   }
   function atualizarRapida(id, dados) {
     const temValor = "valorReal" in dados, temMarcado = "marcado" in dados;
@@ -484,7 +486,7 @@ const Demo = (() => {
     coletado.contas.forEach((c) => {
       const saldo = paraCentavos(c.saldo);
       const id = valor("SELECT id FROM contas WHERE externo_id = ?", [c.externoId]);
-      if (id === null) contas[c.externoId] = inserir("INSERT INTO contas (nome, saldo_inicial_centavos, saldo_centavos, externo_id) VALUES (?, ?, ?, ?)",
+      if (id === null) contas[c.externoId] = inserir("INSERT INTO contas (usuario_id, nome, saldo_inicial_centavos, saldo_centavos, externo_id) VALUES (1, ?, ?, ?, ?)",
                                                      [c.nome, saldo, saldo, c.externoId]);
       else { executar("UPDATE contas SET saldo_centavos = ? WHERE id = ?", [saldo, id]); contas[c.externoId] = id; }
     });
@@ -492,7 +494,7 @@ const Demo = (() => {
       const total = paraCentavos(c.limiteTotal), usado = paraCentavos(c.limiteUsado);
       const id = valor("SELECT id FROM cartoes WHERE externo_id = ?", [c.externoId]);
       if (id === null) cartoes[c.externoId] = inserir(
-        "INSERT INTO cartoes (nome, limite_total_centavos, limite_usado_centavos, fechamento, vencimento, externo_id) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO cartoes (usuario_id, nome, limite_total_centavos, limite_usado_centavos, fechamento, vencimento, externo_id) VALUES (1, ?, ?, ?, ?, ?, ?)",
         [c.nome, total, usado, c.fechamento, c.vencimento, c.externoId]);
       else { executar("UPDATE cartoes SET limite_total_centavos = ?, limite_usado_centavos = ? WHERE id = ?", [total, usado, id]); cartoes[c.externoId] = id; }
     });
@@ -508,14 +510,14 @@ const Demo = (() => {
       const contaId = t.origem === "conta" ? (contas[t.externoOrigem] ?? null) : null;
       const cartaoId = t.origem === "cartao" ? (cartoes[t.externoOrigem] ?? null) : null;
       if (contaId === null && cartaoId === null) return;
-      executar("INSERT INTO transacoes (titulo, data, categoria, tipo, valor_centavos, conta_id, cartao_id, externo_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      executar("INSERT INTO transacoes (usuario_id, titulo, data, categoria, tipo, valor_centavos, conta_id, cartao_id, externo_id) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)",
                [t.titulo, t.data, cat, t.tipo, paraCentavos(t.valor), contaId, cartaoId, t.externoId]);
       jaExistem.add(t.externoId);
       novas++;
     });
     const avisos = coletado.avisos || [];
     const quando = agora();
-    executar("INSERT INTO sincronizacoes (data_hora, novas, avisos) VALUES (?, ?, ?)", [quando, novas, avisos.join("\n") || null]);
+    executar("INSERT INTO sincronizacoes (usuario_id, data_hora, novas, avisos) VALUES (1, ?, ?, ?)", [quando, novas, avisos.join("\n") || null]);
     gravarConfig("pluggy_ultima_data", quando.slice(0, 10));
     return { novas, contas: Object.keys(contas).length, cartoes: Object.keys(cartoes).length, avisos };
   }

@@ -48,7 +48,8 @@ def ajustar_sequencias(s):
 
 # ------------------------------------------------------------ banco da v1
 def copiar_banco_v1(con: sqlite3.Connection, s):
-    """Copia tudo de uma conexão SQLite da v1 para a sessão da v2 (vazia). Devolve um relatório."""
+    """Copia tudo de uma conexão SQLite da v1 para a sessão da v2 (vazia). Devolve um relatório.
+    As linhas ficam com o dono da sessão (o usuário local, no uso pessoal)."""
     con.row_factory = sqlite3.Row
     relatorio = {"contas": 0, "cartoes": 0, "transacoes": 0, "metas": 0, "aportes": 0, "ajustes": []}
     tem = {r["name"] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
@@ -151,14 +152,15 @@ def dados_iniciais(s):
 # -------------------------------------------------------- localStorage antigo
 def importar_localstorage(s, dados):
     """Mesma regra da v1 (backend/repositorio.py), com centavos e metas pelos aportes."""
+    u = servicos.uid(s)
     for modelo in (AporteMeta, Transacao, Meta, CompraPlanejada, CompraRapida, Conta, Cartao):
-        s.query(modelo).delete()
+        s.query(modelo).filter(modelo.usuario_id == u).delete()
     s.flush()
-    proxima_ordem = (s.scalar(select(func.max(Categoria.ordem))) or 0) + 1
+    proxima_ordem = (s.scalar(select(func.max(Categoria.ordem)).where(Categoria.usuario_id == u)) or 0) + 1
 
     def garantir_categoria(chave, tipo="expense", nome=None, cor=None, limite=None, atualizar=False):
         nonlocal proxima_ordem
-        cat = s.get(Categoria, chave)
+        cat = s.get(Categoria, (u, chave))
         if cat is None:
             s.add(Categoria(chave=chave, nome=nome or chave, cor=cor, tipo=tipo, limite_mensal_centavos=limite or 0,
                             ordem=proxima_ordem))

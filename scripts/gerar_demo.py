@@ -31,7 +31,7 @@ HOJE = date(2026, 12, 21)
 DESTINO = RAIZ / "js" / "data" / "demo-dados.js"
 
 # ordem de inserção: quem é referenciado (chave estrangeira) vem antes
-TABELAS = ("configuracao", "categorias", "contas", "cartoes", "metas", "transacoes", "aportes_meta",
+TABELAS = ("usuarios", "configuracao", "categorias", "contas", "cartoes", "metas", "transacoes", "aportes_meta",
            "compras_planejadas", "compras_rapidas", "sincronizacoes", "transacoes_ignoradas")
 FORA_DO_ESQUEMA = ("alembic_version", "sqlite_sequence")
 
@@ -41,8 +41,10 @@ def ler_banco(caminho):
     con = sqlite3.connect(caminho)
     con.row_factory = sqlite3.Row
     try:
+        # tabelas na ordem de criação; índices depois, por nome (a ordem em que o SQLAlchemy cria varia)
         esquema = [r["sql"] for r in con.execute(
-            "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY rowid") if r["name"] not in FORA_DO_ESQUEMA]
+            "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type = 'index', "
+            "CASE WHEN type = 'index' THEN name END, rowid") if r["name"] not in FORA_DO_ESQUEMA]
         tabelas = {n: [dict(r) for r in con.execute(f"SELECT * FROM {n} ORDER BY rowid")] for n in TABELAS}
         seq = {r["name"]: r["seq"] for r in con.execute("SELECT name, seq FROM sqlite_sequence ORDER BY name")}
         return esquema, tabelas, seq
@@ -56,7 +58,9 @@ def gerar(destino=DESTINO):
         seed.gerar_v2(banco, semente=SEMENTE, anos=ANOS, hoje=HOJE)
         esquema, tabelas, seq = ler_banco(banco)
     # a configuração da demo é só esta (o resto descreve o banco temporário do seed)
-    tabelas["configuracao"] = [{"chave": "migrado_localstorage", "valor": "demo"}]
+    tabelas["configuracao"] = [{"usuario_id": 1, "chave": "migrado_localstorage", "valor": "demo"}]
+    for u in tabelas["usuarios"]:  # a data em que a migração rodou mudaria o arquivo a cada vez
+        u["criado_em"] = f"{HOJE.isoformat()} 00:00:00.000000"
     js = lambda v: json.dumps(v, ensure_ascii=False, separators=(",", ":"))  # noqa: E731
     linhas = [
         "/* Gerado por scripts/gerar_demo.py a partir de scripts/seed.py --v2. Não edite à mão.",
