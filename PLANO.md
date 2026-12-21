@@ -214,7 +214,7 @@ A demo do Pages roda **inteira no navegador**, então ela **não tem login nem "
 - [x] Endpoint e botão **"Entrar como visitante"** (só na API): cria um usuário temporário já com dados do `seed`, que expira em 24 horas, com tarefa de limpeza.
 - [x] Rate limiting, limite de corpo, CORS restrito ao domínio do Pages, cabeçalhos de segurança.
 - [x] Testes automatizados de login, expiração de token, isolamento entre usuários e limpeza de visitantes.
-- [ ] Tudo reproduzível com `docker compose up` (API + PostgreSQL), documentado no README, com GIF mostrando o login e o modo visitante.
+- [x] Tudo reproduzível com `docker compose up` (API + PostgreSQL), documentado no README, com GIF mostrando o login e o modo visitante.
 - [ ] **Hospedagem opcional e gratuita (só se eu decidir):** API FastAPI no plano gratuito do **Render** (sem cartão) com PostgreSQL no **Neon** (plano gratuito, sem cartão). **Não** usar o Postgres gratuito do Render (expira em 30 dias). Railway e Fly.io estão fora: não têm plano gratuito de verdade.
 - [ ] Se hospedar: a API dorme após 15 minutos e leva cerca de 1 minuto para acordar, então o front mostra "acordando o servidor..." e, se não responder, volta para a demo do navegador. **Não** criar pings de "keep-alive". Nunca gravar dados em arquivo local no Render (disco efêmero), só no Neon.
 - [ ] Se hospedar: o front do Pages ganha um seletor "Demo rápida (navegador)" × "Demo com servidor real".
@@ -224,15 +224,19 @@ A demo do Pages roda **inteira no navegador**, então ela **não tem login nem "
 
 > **Feito (21/12/2026, branch `fase-5b-auth-api`):** migração `0002` (reversível) cria `usuarios` e põe `usuario_id` em todas as tabelas; o que já existia vai para o usuário 1, o "local", então o `MODO=local` segue igual e sem login. Categorias, configuração e transações ignoradas passaram a ter chave (usuario_id, chave), a categoria virou chave estrangeira composta e o `externo_id` ficou único por usuário. Como o SQLite não troca chave primária com ALTER, a migração lê as linhas, recria as tabelas e grava de volta numa transação só, preservando os contadores de id; o `downgrade` recusa se houver outros usuários. `api/servicos.py` filtra tudo pelo dono da sessão (id de outro usuário = 404). `MODO=demo`: `api/autenticacao.py` (argon2id, JWT HS256 com `JWT_SEGREDO` obrigatório de 32+ caracteres, visitante de 24 h com os dados da demo trazidos para o mês atual, limpeza a cada 30 min por ON DELETE CASCADE, teto de 200 visitantes), `api/limites.py` (janela deslizante por IP: geral, login e visitante, 429 com Retry-After), CORS só para `CORS_ORIGENS`, sincronização com o "Banco Exemplo" (a Pluggy nunca é chamada) e a rota de migração do localStorage desligada. Front: `js/components/TelaEntrar.jsx` (entrar, criar conta, entrar como visitante) e faixa com "Sair"; o token fica em localStorage e vai no Authorization. `Dockerfile`, `docker-compose.yml` (API + PostgreSQL 16, só em 127.0.0.1:8000) e `.dockerignore` (sem `dados/` nem `.env`). GIF em `docs/login-visitante.gif`.
 > Testes: `tests/test_autenticacao.py` (29: login, senha com argon2, token vencido, falso, sem validade, `alg: none`, do usuário local e de usuário inexistente; isolamento em todas as rotas; visitante, expiração e limpeza sem sobrar linha; limites; CORS; cabeçalhos) e `tests/test_migracao_0002.py` (sobe e desce com dados, ids preservados, chaves por usuário, banco igual aos modelos), em SQLite e PostgreSQL. Navegador: 16 de 16, com dois passos novos de login.
-> **Pendente:** não consegui rodar o `docker compose up` aqui (o Docker Hub recusou baixar as imagens base, erro 429). O mesmo comando do contêiner (`python -m api 8000 --host 0.0.0.0` em `MODO=demo` com PostgreSQL) foi testado direto, e `docker compose config` valida o arquivo. O build da imagem entra no CI da Fase 6. Hospedagem no Render + Neon continua opcional, esperando a sua decisão.
+> *Docker:* o `docker compose up` não rodava no meu ambiente (Docker Hub com erro 429), então ficou para o CI da Fase 6, que agora faz `docker compose build` e `up` a cada push, confere que a API pede login e que o visitante entra com os dados de exemplo (passou no GitHub Actions em 21/12/2026). Hospedagem no Render + Neon continua opcional, esperando a sua decisão.
 
 ### Fase 6: Qualidade, CI/CD e contêineres
-- [ ] GitHub Actions: lint (ruff), pytest com cobertura, build/validação do front, publicação automática no Pages.
-- [ ] `Dockerfile` e `docker-compose.yml` (API + PostgreSQL) para subir tudo com um comando.
-- [ ] Pre-commit com ruff e verificação que bloqueia commit de qualquer coisa dentro de `dados/`.
-- [ ] Badges de CI e cobertura no README.
+- [x] GitHub Actions: lint (ruff), pytest com cobertura, build/validação do front, publicação automática no Pages.
+- [x] `Dockerfile` e `docker-compose.yml` (API + PostgreSQL) para subir tudo com um comando.
+- [x] Pre-commit com ruff e verificação que bloqueia commit de qualquer coisa dentro de `dados/`.
+- [x] Badges de CI e cobertura no README.
 
 **Pronto quando:** todo push roda os testes e o merge na `main` publica a demo.
+
+> *Feito (21/12/2026, branch `fase-6-ci`):* `.github/workflows/ci.yml` com cinco etapas: `lint` (ruff com as regras de `ruff.toml` + `scripts/checar_dados.py`, que reprova `dados/`, bancos SQLite e `.env` no git), `testes` (suíte no SQLite com cobertura de 91% e a v2 de novo num PostgreSQL 16), `navegador` (paridade da demo com sql.js e o teste no Chrome com o servidor v1 e com a API v2; o `package.json` existe só para isso), `docker` (`docker compose build` e `up` com teste de login e visitante) e `selo` (na `main`, grava o selo de cobertura no branch `selos`). Tudo verde no GitHub Actions. `.pre-commit-config.yaml` roda o ruff e a mesma trava. Selos de CI e cobertura no topo do README.
+>
+> *Publicação no Pages:* mantive o Pages publicando direto da `main` (como já está), em vez de trocar para publicação pelo Actions, o que exigiria mudar a configuração do repositório. O efeito é o mesmo: o merge na `main` publica a demo, e o CI barra o que quebrar antes do merge (o ideal é ligar a proteção da `main` exigindo o CI verde, quando você quiser). Os selos só aparecem depois do primeiro merge na `main`. O lint corrigiu só estilo (imports, `raise ... from`, linhas longas); a v1 em `backend/` teve apenas imports reordenados.
 
 ### Fase 7: Meu Dinheiro Analytics (dados)
 Fonte: o banco de **dados sintéticos** gerado pelo `seed`. Nunca dados reais.
