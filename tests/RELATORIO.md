@@ -77,6 +77,10 @@ como o navegador faria.
 
 ## 2. Paridade demonstração × servidor (`paridade-demo.mjs`)
 
+> Atualização (Fase 5A do PLANO.md): desde então a demo roda num SQLite no navegador (sql.js)
+> com as regras da **API v2**, e o script compara com a API v2 (FastAPI), não mais com a v1.
+> Os números desta seção são da rodada original contra a v1.
+
 A demonstração do GitHub Pages não tem servidor: `js/data/demo.js` refaz em JavaScript as
 regras do Python. Para garantir que as duas versões são a mesma coisa, o script:
 

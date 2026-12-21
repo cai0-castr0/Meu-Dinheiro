@@ -83,8 +83,8 @@ js/core/icones.jsx          hooks do React (useState etc.), ícones SVG e <Icon>
 js/core/categorias.js       categorias de receita, catMap, priorityStyle
 js/core/helpers.js          formatMoney, formatDate, todayISO, isCurrentMonth, monthLabel,
                             parseValor (aceita vírgula), valorParaCampo, isoParaBR/brParaISO (datas DD/MM/AAAA)
-js/data/demo.js             modo demonstração: as regras do backend em JS sobre localStorage
-js/data/demo-dados.js       dados fictícios da demonstração (gerado por scripts/gerar_demo.py)
+js/data/demo.js             modo demonstração: as regras da API v2 em JS sobre SQLite no navegador (sql.js)
+js/data/demo-dados.js       esquema SQL e dados fictícios da demonstração (gerado por scripts/gerar_demo.py)
 js/data/api.js              camada de dados: dois adaptadores (servidor ou navegador) com a mesma interface
 js/components/...           Field, ProgressBar, Toast, ModalShell, OrigemSelect, CampoValor, CampoData,
                             Sidebar, TopBar, TransactionModal
@@ -209,18 +209,27 @@ A versão publicada no GitHub Pages não tem servidor. Quando o painel abre num
 endereço `*.github.io` (ou em qualquer endereço com `?demo=1`, por exemplo
 http://localhost:8080/?demo=1), ele entra no modo demonstração:
 
-- `js/data/demo.js` responde às mesmas chamadas da API no próprio navegador,
-  com as **mesmas regras e mensagens de erro** do `backend/repositorio.py` e do
-  `backend/sincronizacao.py`, sobre tabelas guardadas na memória.
-- Os dados são fictícios: dois anos de movimento gerados por `scripts/seed.py`
-  e guardados em `js/data/demo-dados.js` (`py scripts/gerar_demo.py` recria o
-  arquivo). As datas andam em meses inteiros para que o último mês dos dados seja
-  sempre o mês em que a página abre, então os gráficos nunca ficam vazios.
-- O que o visitante muda fica só no navegador dele (localStorage). A faixa
-  "Demo" no topo tem o botão **Restaurar dados de exemplo**.
+- Não tem login: o visitante abre o link e já cai no painel.
+- O banco é um **SQLite de verdade rodando no navegador**: o
+  [sql.js](https://sql.js.org) (SQLite compilado para WebAssembly, baixado do
+  jsDelivr) cria as tabelas com o **mesmo SQL que o Alembic cria para a API v2**
+  (`migrations/`), com as mesmas restrições (CHECK, chaves estrangeiras, UNIQUE).
+- `js/data/demo.js` responde às mesmas chamadas da API, com as **mesmas regras e
+  mensagens de erro** de `api/servicos.py` e `api/esquemas.py` (centavos inteiros,
+  saldo inicial separado, meta somando os aportes, confirmação ao apagar meta com
+  dinheiro guardado). `tests/paridade-demo.mjs` confere isso com milhares de
+  pedidos aleatórios nas duas.
+- Os dados são fictícios: dois anos de movimento gerados por `scripts/seed.py --v2`
+  e guardados em `js/data/demo-dados.js` junto com o esquema (`py scripts/gerar_demo.py`
+  recria o arquivo). As datas andam em meses inteiros para que o último mês dos
+  dados seja sempre o mês em que a página abre, então os gráficos nunca ficam vazios.
+- Cada visitante tem o próprio banco, salvo só no navegador dele (o arquivo SQLite
+  vai para o localStorage depois de cada alteração). A faixa "Demo" no topo avisa
+  que os dados são fictícios e tem o botão **Restaurar dados de exemplo**.
 - A sincronização usa um "Banco Exemplo" inventado: nada sai do navegador.
-- Nenhum dado real, banco SQLite ou credencial vai para a demonstração: ela
-  nem tenta falar com `/api`. No modo pessoal (localhost) nada disso muda.
+- Nenhum dado real, banco pessoal ou credencial vai para a demonstração: ela
+  nem tenta falar com `/api`. No modo pessoal (localhost) nada disso muda, e o
+  sql.js nem é baixado.
 
 Para publicar: Settings > Pages > Deploy from a branch > `main` / `(root)`.
 O arquivo `.nojekyll` faz o GitHub entregar os arquivos como estão.
@@ -255,6 +264,8 @@ py -m pytest --cov=backend --cov=scripts    # com cobertura
 | `test_servidor.py` | servidor HTTP da v1 de verdade: arquivos privados, Host/Origin, corpo, volume, Pluggy falsa |
 | `test_http_v2.py` | as mesmas proteções HTTP na v2, Swagger e OpenAPI |
 | `test_paridade_v1_v2.py` | 3.000 pedidos aleatórios nas duas versões: mesmas respostas e mesmo estado |
+| `test_paridade_demo.py` | roda `paridade-demo.mjs`: a demo do navegador responde igual à API v2 (precisa de Node e sql.js; marcado como lento) |
+| `test_demo_dados.py` | os dados da demo estão em dia com o seed, as datas deslocadas continuam coerentes e o banco abre no sql.js |
 | `test_migracao_v1_v2.py` | script de migração do banco antigo e Alembic subindo e descendo |
 | `test_sincronizacao.py` | gravação da sincronização com os bancos nas duas versões |
 
@@ -268,10 +279,11 @@ teste passa e o pytest avisa para tirar a marcação.
 
 Sem pytest, o teste do servidor também roda só com o Python:
 `py -m unittest discover -s tests -p "test_servidor.py"`.
-Com Node (fora do seu PC, por exemplo no CI):
+Com Node (fora do seu PC, por exemplo no CI), depois de `npm install sql.js@1.17.0 playwright-core`:
 
 ```
-node tests/paridade-demo.mjs 4000        # demo x servidor com pedidos aleatórios
+node tests/paridade-demo.mjs 4000        # demo (sql.js) x API v2 com pedidos aleatórios
+node tests/paridade-demo.mjs 4000 1 --seed   # o mesmo, começando dos dados da demo
 node tests/e2e-navegador.mjs             # navegador automático (precisa de playwright-core)
 API=v2 node tests/e2e-navegador.mjs      # o mesmo, com o modo pessoal na API v2
 ```
