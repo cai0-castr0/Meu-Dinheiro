@@ -17,9 +17,17 @@ dist/
 
 # Variáveis de ambiente e banco local (o banco real fica em dados/)
 .env
-dados/
+.env.*
+!.env.example
+# dados/ guarda o banco pessoal real: nada dela entra no git, só o .gitkeep
+dados/*
+!dados/.gitkeep
 *.sqlite
+*.sqlite3
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
 
 # Python
 __pycache__/
