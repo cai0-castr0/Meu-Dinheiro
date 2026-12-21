@@ -18,7 +18,7 @@ const MODO_DEMO = (() => {
   } catch (e) { return false; }
 })();
 
-const DEMO_CHAVE = "meuDinheiroDemo_v1";
+const DEMO_CHAVE = "meuDinheiroDemo_v2"; // v2: dados do seed (a v1 tinha 6 meses fixos no código)
 
 const Demo = (() => {
   const PRIORIDADES = ["Alta", "Média", "Baixa"];
@@ -499,78 +499,43 @@ const Demo = (() => {
   }
 
   /* --------------------------------------------------------- dados fictícios
-     Seis meses de movimento até hoje, sempre com datas relativas ao dia em que a
-     demonstração é aberta, para os gráficos nunca ficarem vazios. Os valores
-     variam um pouco de mês a mês, mas são sempre os mesmos para o mesmo mês. */
-  function dadosDeExemplo() {
+     Vêm de js/data/demo-dados.js (DEMO_SEED), gerado por scripts/gerar_demo.py com o
+     mesmo seed dos testes: 2 anos de movimento coerente. As datas andam em meses
+     inteiros para que o último mês dos dados seja sempre o mês em que a demo é aberta;
+     o que cairia depois de hoje sai, e o efeito dele nos saldos é desfeito. */
+  function deslocarMeses(iso, meses) {
+    if (!iso) return iso;
+    const [a, m, d] = iso.split("-").map(Number);
+    const total = a * 12 + (m - 1) + meses;
+    const ano = Math.floor(total / 12), mes = total % 12;
+    const ultimo = new Date(ano, mes + 1, 0).getDate();
+    return ano + "-" + doisDig(mes + 1) + "-" + doisDig(Math.min(d, ultimo));
+  }
+  function dadosDeExemplo(seed = typeof DEMO_SEED !== "undefined" ? DEMO_SEED : null, base = new Date()) {
+    if (!seed) throw new Error("Dados da demonstração (js/data/demo-dados.js) não carregados.");
     const t = { seq: {} };
-    TABELAS.forEach((n) => { t[n] = []; });
-    t.configuracao.push({ chave: "migrado_localstorage", valor: "demo" }, { chave: "versao_esquema", valor: "2" });
-    [["salario", "Salário", "#7FBFA0", "income", 0], ["freelance", "Freelance", "#A7D9BE", "income", 0], ["outros_r", "Outros", "#CFCABA", "income", 0],
-     ["moradia", "Moradia", "#D4AF6A", "expense", 2200], ["alimentacao", "Alimentação", "#E0847F", "expense", 1100],
-     ["compras", "Compras", "#B79AE0", "expense", 450], ["transporte", "Transporte", "#7FBFA0", "expense", 400],
-     ["educacao", "Educação", "#6FC2C6", "expense", 300], ["lazer", "Lazer", "#8CA9D8", "expense", 350],
-     ["saude", "Saúde", "#D98CB3", "expense", 250], ["outros", "Outros", "#9AA5A3", "expense", 200]]
-      .forEach(([chave, nome, cor, tipo, limite]) => t.categorias.push({ chave, nome, cor, tipo, limite_mensal: limite }));
-    t.contas.push({ id: 1, nome: "Conta Digital", saldo: 7342.18, externo_id: null },
-                  { id: 2, nome: "Banco Tradicional", saldo: 2860.5, externo_id: null },
-                  { id: 3, nome: "Carteira (dinheiro)", saldo: 180, externo_id: null });
-    const base = new Date();
-    const dia = (mesesAtras, d) => {
-      const ultimo = new Date(base.getFullYear(), base.getMonth() - mesesAtras + 1, 0).getDate();
-      return isoDe(new Date(base.getFullYear(), base.getMonth() - mesesAtras, Math.min(d, ultimo)));
-    };
+    TABELAS.forEach((n) => { t[n] = (seed.tabelas[n] || []).map((l) => ({ ...l })); });
+    const [anoSeed, mesSeed] = seed.hoje.split("-").map(Number);
+    const meses = (base.getFullYear() * 12 + base.getMonth()) - (anoSeed * 12 + mesSeed - 1);
     const hojeIso = isoDe(base);
-    let id = 0;
-    const tx = (titulo, data, categoria, tipo, valor, origem) => {
-      if (data > hojeIso) return;
-      const [o, oid] = origem.split(":");
-      t.transacoes.push({ id: ++id, titulo, data, categoria, tipo, valor: round2(valor), conta_id: o === "conta" ? Number(oid) : null,
-                          cartao_id: o === "cartao" ? Number(oid) : null, externo_id: null });
-    };
-    const varia = (valor, m, k) => valor * (1 + (((m * 7 + k * 13) % 11) - 5) / 50);
-    let usadoCartao1 = 0, usadoCartao2 = 0;
-    for (let m = 5; m >= 0; m--) {
-      tx("Salário", dia(m, 5), "salario", "income", 6800, "conta:1");
-      if (m % 2 === 0) tx("Projeto freelance", dia(m, 18), "freelance", "income", varia(1500, m, 1), "conta:1");
-      tx("Aluguel", dia(m, 6), "moradia", "expense", 1800, "conta:1");
-      tx("Conta de luz", dia(m, 10), "moradia", "expense", varia(210, m, 2), "conta:2");
-      tx("Internet", dia(m, 12), "moradia", "expense", 99.9, "conta:2");
-      tx("Supermercado", dia(m, 3), "alimentacao", "expense", varia(520, m, 3), "cartao:1");
-      tx("Feira e hortifrúti", dia(m, 16), "alimentacao", "expense", varia(140, m, 4), "conta:3");
-      tx("Restaurante", dia(m, 14), "alimentacao", "expense", varia(165, m, 5), "cartao:1");
-      tx("Aplicativo de transporte", dia(m, 8), "transporte", "expense", varia(95, m, 6), "cartao:1");
-      tx("Combustível", dia(m, 20), "transporte", "expense", varia(230, m, 7), "conta:2");
-      tx("Curso online", dia(m, 11), "educacao", "expense", 189.9, "cartao:2");
-      tx("Cinema e streaming", dia(m, 22), "lazer", "expense", varia(110, m, 8), "cartao:2");
-      tx("Farmácia", dia(m, 9), "saude", "expense", varia(85, m, 9), "conta:2");
-      if (m % 3 === 1) tx("Loja de roupas", dia(m, 25), "compras", "expense", varia(320, m, 10), "cartao:1");
-      if (m === 2) tx("Presente de aniversário", dia(m, 27), "outros", "expense", 150, "cartao:2");
-    }
-    t.transacoes.forEach((x) => {
-      const mesesAtras = (base.getFullYear() - Number(x.data.slice(0, 4))) * 12 + base.getMonth() + 1 - Number(x.data.slice(5, 7));
-      if (mesesAtras > 1) return; // faturas anteriores já foram pagas
-      if (x.cartao_id === 1) usadoCartao1 += x.valor;
-      if (x.cartao_id === 2) usadoCartao2 += x.valor;
+    t.transacoes.forEach((x) => { x.data = deslocarMeses(x.data, meses); });
+    t.aportes_meta.forEach((x) => { x.data = deslocarMeses(x.data, meses); });
+    t.metas.forEach((x) => { x.data_limite = deslocarMeses(x.data_limite, meses); });
+    t.compras_planejadas.forEach((x) => { x.data_desejada = deslocarMeses(x.data_desejada, meses); });
+    const porId = (tabela, id) => t[tabela].find((l) => l.id === id);
+    t.transacoes = t.transacoes.filter((x) => {
+      if (x.data <= hojeIso) return true;
+      if (x.conta_id !== null) { const c = porId("contas", x.conta_id); c.saldo = round2(c.saldo - (x.tipo === "income" ? x.valor : -x.valor)); }
+      else { const c = porId("cartoes", x.cartao_id); c.limite_usado = round2(Math.max(0, c.limite_usado - x.valor)); }
+      return false;
     });
-    t.cartoes.push({ id: 1, nome: "Cartão Platinum", limite_total: 6000, limite_usado: round2(usadoCartao1), fechamento: 28, vencimento: 5, externo_id: null },
-                   { id: 2, nome: "Cartão Básico", limite_total: 2500, limite_usado: round2(usadoCartao2), fechamento: 10, vencimento: 17, externo_id: null });
-    const futuro = (dias) => isoDe(new Date(base.getFullYear(), base.getMonth(), base.getDate() + dias));
-    const passado = (meses) => dia(meses, 1);
-    t.metas.push({ id: 1, titulo: "Viagem de férias", valor_alvo: 5000, valor_atual: 2600, categoria: "lazer", data_limite: futuro(150), prioridade: "Alta" },
-                 { id: 2, titulo: "Reserva de emergência", valor_alvo: 18000, valor_atual: 9400, categoria: "outros", data_limite: futuro(330), prioridade: "Alta" },
-                 { id: 3, titulo: "Notebook novo", valor_alvo: 6500, valor_atual: 3900, categoria: "compras", data_limite: futuro(75), prioridade: "Média" },
-                 { id: 4, titulo: "Curso de idiomas", valor_alvo: 2400, valor_atual: 600, categoria: "educacao", data_limite: futuro(210), prioridade: "Baixa" });
-    [[1, 4, 1000], [1, 2, 800], [1, 0, 800], [2, 5, 3000], [2, 4, 1600], [2, 3, 1600], [2, 1, 1600], [2, 0, 1600],
-     [3, 3, 1500], [3, 1, 1200], [3, 0, 1200], [4, 1, 600]]
-      .forEach(([meta, meses, valor], i) => t.aportes_meta.push({ id: i + 1, meta_id: meta, conta_id: null, data: passado(meses), valor }));
-    [["Fone de ouvido sem fio", "compras", 350, 20, "Média", 0], ["Cadeira de escritório", "compras", 890, 45, "Alta", 0],
-     ["Presente de fim de ano", "outros", 200, 10, "Alta", 0], ["Livro de finanças pessoais", "educacao", 59.9, 15, "Baixa", 1],
-     ["Air fryer", "compras", 420, 60, "Média", 0], ["Tênis de corrida", "saude", 480, 90, "Baixa", 0]]
-      .forEach(([nome, categoria, valor, dias, prio, comprado], i) => t.compras_planejadas.push({ id: i + 1, nome, categoria, valor_estimado: valor,
-        data_desejada: futuro(dias), prioridade: prio, comprado }));
-    [["Arroz 5 kg", 1, 27.9, 1], ["Feijão", 2, 17, 1], ["Leite", 6, null, 0], ["Café", 1, null, 0], ["Frutas variadas", 1, 32, 1]]
-      .forEach(([nome, quantidade, valor, marcado], i) => t.compras_rapidas.push({ id: i + 1, nome, quantidade, valor_real: valor, marcado }));
+    t.aportes_meta = t.aportes_meta.filter((x) => {
+      if (x.data <= hojeIso) return true;
+      if (x.conta_id !== null) { const c = porId("contas", x.conta_id); c.saldo = round2(c.saldo + x.valor); }
+      const m = porId("metas", x.meta_id); m.valor_atual = round2(m.valor_atual - x.valor);
+      return false;
+    });
+    t.configuracao = [{ chave: "migrado_localstorage", valor: "demo" }, { chave: "versao_esquema", valor: "2" }];
     TABELAS.forEach((n) => { t.seq[n] = Math.max(0, ...t[n].map((l) => l.id || 0)); });
     return t;
   }
