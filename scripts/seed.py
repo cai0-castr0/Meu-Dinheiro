@@ -135,6 +135,12 @@ class _Gerador:
         self.saldos[conta_id] = round(self.saldos[conta_id] + valor, 2)
         self._inserir(titulo, dia, categoria, "income", valor, conta_id=conta_id)
 
+    def rendimento(self, dia):
+        """Rendimento mensal da poupança (0,6% ao mês)."""
+        valor = round(self.saldos[self.poupanca] * 0.006, 2)
+        if valor >= 0.01:
+            self.receita("Rendimento da poupança", dia, "outros_r", valor, self.poupanca)
+
     def despesa_conta(self, titulo, dia, categoria, valor, preferida=None):
         """Sai da conta preferida; se não houver saldo, de outra que tenha. Sem dinheiro, a despesa não acontece."""
         if not self._cabe(valor):
@@ -190,6 +196,9 @@ class _Gerador:
         r = self.rng
 
         eventos.append((5, 0, lambda d: self.receita("Salário", d, "salario", salario, self.corrente)))
+        if mes.month == 12:
+            eventos.append((20, 0, lambda d: self.receita("13º salário", d, "salario", salario, self.corrente)))
+        eventos.append((1, 0, lambda d: self.rendimento(d)))
         if r.random() < 0.35:
             valor = _dinheiro(r, 300, 1500)
             titulo = "Freelance: " + self.fake.company()
@@ -269,11 +278,11 @@ class _Gerador:
         if self.rng.random() > meta["chance"]:
             return
         valor = round(min(meta["aporte"] * self.rng.uniform(0.6, 1.4), meta["alvo"] - meta["atual"]), 2)
-        # da poupança se ela cobrir; da corrente só o que sobra acima de uma reserva para as contas do mês
-        if self.saldos[self.poupanca] >= valor:
-            conta = self.poupanca
-        elif self.saldos[self.corrente] - valor >= self.reserva() and self._cabe(valor):
+        # da corrente, com o que sobra acima de uma reserva para as contas do mês; senão, da poupança
+        if self.saldos[self.corrente] - valor >= self.reserva() and self._cabe(valor):
             conta = self.corrente
+        elif self.saldos[self.poupanca] >= valor and self._cabe(valor):
+            conta = self.poupanca
         else:
             return
         if valor <= 0:
