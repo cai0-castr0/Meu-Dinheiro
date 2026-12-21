@@ -1,0 +1,15 @@
+# Ganchos de commit:  pip install pre-commit  e depois  pre-commit install
+# O CI roda as mesmas verificações, então o gancho local é uma ajuda, não a única trava.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.16.9
+    hooks:
+      - id: ruff
+  - repo: local
+    hooks:
+      - id: bloquear-dados
+        name: nada de dados/, banco SQLite ou .env no git
+        entry: python scripts/checar_dados.py
+        language: system
+        files: (^dados/|\.(db|sqlite3?|db-wal|db-shm|db-journal)$|(^|/)\.env(\..*)?$)
+        exclude: (^dados/\.gitkeep$|\.env\.example$)
