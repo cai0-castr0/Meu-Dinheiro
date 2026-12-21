@@ -1,0 +1,249 @@
+# Plano de evolução: Meu Dinheiro (projeto de portfólio)
+
+> Arquivo de instruções para o Claude Code. Leia tudo antes de agir.
+
+## 1. Como trabalhar com este plano
+
+1. Comece **sempre** pela Fase 0. Este plano parte de premissas (seção 3) que precisam ser confirmadas lendo o código. Se o código contradisser o plano, **o código vence**: me avise e proponha o ajuste antes de seguir.
+2. Execute **uma fase por vez**. Ao final de cada fase: rode os testes, resuma o que mudou em poucas linhas, liste o que ficou pendente e **pare para eu revisar**.
+3. Trabalhe em branches (`fase-N-descricao`). A `main` só recebe código com testes passando.
+4. Marque os itens `[ ]` como `[x]` neste arquivo ao concluí-los.
+5. Em caso de dúvida de decisão (seção 5), pergunte. Não escolha em silêncio.
+
+## 2. Regras invioláveis
+
+1. **Nunca ler, alterar, mover, apagar ou commitar nada em `dados/`** (inclui `dados/meu-dinheiro.db`). Testes e scripts usam bancos temporários ou dados sintéticos.
+2. **Nenhum dado real** em fixtures, logs, prints, README, issues ou mensagens de commit.
+3. O **uso pessoal local** (com meus dados reais) precisa continuar funcionando em todo commit da `main`.
+4. A **demo do GitHub Pages** precisa continuar no ar. Mudança que possa afetá-la só entra depois de testada.
+5. Antes de qualquer migração de esquema, eu faço backup manual do meu banco pessoal. Toda migração precisa ser reversível e testada numa cópia sintética.
+6. Segredos só em `.env` (nunca commitado). Manter `.env.example` atualizado.
+7. Commits pequenos, no padrão `feat:`, `fix:`, `test:`, `docs:`, `chore:`.
+8. **Custo zero.** Nenhum serviço que exija cartão de crédito ou que cobre após um período de teste. Se algo precisar disso, parar e me perguntar.
+
+## 3. Estado atual (conhecido) e premissas a confirmar
+
+**Conhecido** (vem do relatório "Teste de estresse do Meu Dinheiro", 18/12/2026):
+
+- Back-end em Python com servidor HTTP próprio: `servidor.py`, `backend/repositorio.py`, `backend/rotas.py`, `backend/banco.py`. Banco SQLite em `dados/meu-dinheiro.db`.
+- Front-end em React com arquivos `js/*.jsx` (ex.: `04-Transacoes.jsx`, `07-ComprasPlanejadas.jsx`), `index.html` e `css/`.
+- Entidades: contas, cartões (com limite usado), transações, categorias, metas com aportes, compras planejadas, lista rápida e um estado consolidado em `GET /api/estado`.
+- Existe uma rota de migração a partir do `localStorage` (`POST /api/migracao/localstorage`).
+- O relatório listou 23 problemas. A tabela da seção 7 diz em que fase cada um é resolvido.
+
+**Premissas a confirmar na Fase 0:**
+
+- [x] A demo do GitHub Pages é **estática, sem back-end** (provavelmente rodando sobre `localStorage` com dados fictícios). Confirmar como ela funciona hoje.
+- [x] O front-end **não tem etapa de build** (JSX carregado direto no navegador). Confirmar.
+- [x] Como os valores monetários são guardados (float, inteiro em centavos, texto) e como o saldo é calculado.
+- [x] Qual é a porta padrão (o relatório cita 8000 e 8080) e como o app é iniciado no uso pessoal.
+
+### 3.1 O que a Fase 0 encontrou no código (21/12/2026, `main` em `8d8c8bd`)
+
+**O código contradiz o plano em um ponto grande:** os 23 problemas do relatório de 18/12 **já foram corrigidos** no commit `a7a8151` ("Corrige os 23 bugs do teste de estresse"), e um segundo teste de estresse em 21/12 (`testes/RELATORIO.md`) passou: 21 de 21 testes do servidor, 47.000 pedidos de paridade demo × servidor sem diferença, 10 de 10 testes no navegador. Já existem:
+
+- `BEGIN IMMEDIATE`, modo WAL, `timeout`/`busy_timeout` de 30 s e leitura dentro da transação (`backend/banco.py`): itens 1, 2 e 8.
+- Conferência de `Host` (421) e `Origin` (403), corpo só JSON (415) e até 1 MB (413), sem listagem de pasta, `%00` tratado (`backend/rotas.py`): itens 7, 19, 20, 21.
+- Recusa de `NaN`/`Infinity`, valores acima de R$ 1 bilhão, datas inválidas, textos longos, categoria × tipo (`backend/repositorio.py`): itens 3, 4, 9, 10, 17, 18.
+- Migração do `localStorage` aceita uma vez só e recusa depois (409); migração vazia não apaga mais: item 16.
+- Saldo negativo com sinal e em vermelho, filtro "Todo o período", data local em `todayISO()`, erros em vermelho, formulários que só fecham após gravar, tela de erro e README com a porta 8080: itens 5, 6, 15, 22, 23.
+- Metas: apagar devolve os aportes às contas, aporte não passa do alvo nem do saldo da conta, alvo não fica abaixo do guardado: itens 11, 12 e 14 (ao menos em parte).
+
+O que **não** existe ainda e continua válido no plano: saldo inicial separado das transações (item 13 / D5), dinheiro sem float (D4), `pytest`, seed com Faker, CI, FastAPI, ORM, Alembic, PostgreSQL, autenticação.
+
+**Estrutura real:**
+
+```
+servidor.py                 inicia o servidor (porta 8080 por padrão; outra: py servidor.py 9000)
+backend/banco.py            conexão SQLite, transações, cria o banco em dados/
+backend/esquema.sql         tabelas (contas, cartoes, categorias, transacoes, metas, aportes,
+                            compras_planejadas, lista_rapida, sincronizacoes, config...)
+backend/dados_iniciais.sql  dados de exemplo gravados só no primeiro uso (fictícios)
+backend/repositorio.py      regras de negócio e validações
+backend/rotas.py            rotas /api/*, segurança HTTP, arquivos estáticos; rotas.atender() = API sem HTTP
+backend/pluggy.py, sincronizacao.py   sincronização Open Finance via Pluggy (credenciais em dados/pluggy.json)
+index.html, css/, js/core, js/components, js/screens, js/app.jsx   front-end
+js/data/api.js              camada de dados: chama /api ou, no modo demo, js/data/demo.js
+js/data/demo.js             "servidor" em JavaScript com as mesmas regras, sobre localStorage
+testes/                     unittest (test_servidor.py), paridade demo × servidor (Node), e2e (Playwright)
+docs/                       capturas de tela
+```
+
+**Respostas às premissas:**
+
+- **Demo do Pages:** é estática, sem back-end. O Pages publica a `main` a partir da raiz. Em `js/data/api.js`, se `MODO_DEMO` estiver ligado (endereço `*.github.io` ou `?demo=1`), cada chamada vai para `demoRequisicao()` em `js/data/demo.js`, que reimplementa em JavaScript as regras de `repositorio.py` e `sincronizacao.py` e guarda um banco fictício no `localStorage` (chave `meuDinheiroDemo_v1`), com datas relativas a hoje e botão "Restaurar dados de exemplo". Nada vai para `/api`. A paridade com o Python é conferida por `testes/paridade-demo.mjs`.
+- **Build:** não há. React 18.2, ReactDOM e Babel standalone 7.24.7 vêm de CDN (cdnjs) e o JSX é compilado no navegador; Tailwind também via CDN (`cdn.tailwindcss.com`). A ordem das tags `<script>` no `index.html` importa (escopo global).
+- **Dinheiro:** `REAL` (float) arredondado a 2 casas (`round(..., 2)` no SQL e no Python). O saldo da conta é uma **coluna armazenada** (`contas.saldo`), alterada a cada transação, edição, exclusão e aporte (`_aplicar_no_saldo`). Não há saldo inicial separado: editar a conta sobrescreve o saldo. Limite usado do cartão segue a mesma lógica (`cartoes.limite_usado`).
+- **Porta:** 8080. Uso pessoal: `py servidor.py` na pasta do projeto e abrir `http://localhost:8080` (escuta só em `127.0.0.1`). O README e a tela de erro já citam 8080.
+
+**Histórico do git:** `git log --all --stat -- dados/` saiu **vazio** em todas as branches do GitHub (main, claude/*). Nenhum arquivo `.db`, `.sqlite`, `.env` ou `pluggy.json` aparece em nenhum commit. Os únicos arquivos com "dados" no nome são `backend/dados_iniciais.sql` e o antigo `js/data/dados-iniciais.js`, ambos com dados de exemplo fictícios.
+
+**Dependências:**
+
+| Parte | O quê | Versão |
+|---|---|---|
+| Back-end | Python, **só biblioteca padrão** (`sqlite3`, `http.server`, `json`, `urllib`...) | testado com 3.13 (no PC roda com `py`) |
+| Front-end | React / ReactDOM (UMD, cdnjs) | 18.2.0 |
+| Front-end | Babel standalone (cdnjs) | 7.24.7 |
+| Front-end | Tailwind CSS (Play CDN) | 3.x, sem versão fixa |
+| Front-end | Fonte Manrope (Google Fonts) | — |
+| Testes | `unittest` (Python); Node 22 + `playwright-core` só para paridade e e2e, fora do PC | — |
+
+Não há `requirements.txt`, `package.json` nem lockfile.
+
+## 4. Objetivo
+
+Mostrar a recrutadores de **full stack, back-end e dados júnior** um projeto real, bem testado e documentado:
+
+- **A.** Meu Dinheiro endurecido (bugs corrigidos, testes, CI).
+- **B.** API v2 em FastAPI com PostgreSQL, autenticação e modo visitante, publicada online.
+- **C.** Demo do Pages mantida, mais uma demo com a API real.
+- **D.** Camada analítica (ETL, data warehouse, dashboard) alimentada por dados fictícios.
+- **E.** Documentação de portfólio (README, diagramas, decisões técnicas).
+
+> Respostas do Caio (seção 9): **só a demo no navegador**, sem Render. Então o item B fica "API v2 em FastAPI com PostgreSQL e autenticação, rodando local e no Docker", e o C fica "demo do Pages mantida, agora sobre o mesmo esquema SQL (SQLite em WebAssembly)".
+
+## 5. Decisões de arquitetura (propostas, confirmar comigo)
+
+- **D1. Front com camada de dados e dois adaptadores:** um sobre `localStorage` (demo do Pages) e um sobre a API HTTP. Assim há uma base de front-end só para as duas demos.
+  - *Fase 0:* **já existe** na prática (`api.js` + `demo.js`), mas como um `if (MODO_DEMO)` dentro de `apiRequest`, não como dois adaptadores com interface explícita. Falta só formalizar.
+- **D2. Migração do back-end rota a rota** para FastAPI, mantendo o contrato `/api/*` no começo para o front não quebrar.
+- **D3. SQLAlchemy 2 + Alembic.** SQLite no uso pessoal local, PostgreSQL na nuvem.
+- **D4. Dinheiro sem float:** inteiros em centavos ou `Decimal`, a depender do que existe hoje.
+  - *Fase 0:* hoje é `REAL`. Proposta: **inteiro em centavos** no banco (funciona igual em SQLite, PostgreSQL e no JavaScript da demo), convertendo na migração da Fase 4.
+- **D5. Saldo inicial separado das transações** (resolve o item 13 do relatório).
+  - *Fase 0:* continua necessário (o saldo é coluna mutável).
+- **D6. Build do front (Vite):** opcional, só se a Fase 0 mostrar que não há build e a Fase 6 pedir.
+  - *Fase 0:* não há build. Sem Node no PC do Caio, a proposta é **não** adotar Vite; na Fase 6 o CI valida o front (Babel/Playwright) sem exigir Node localmente.
+- **D8. Hospedagem 100% gratuita e sem cartão:** front no GitHub Pages; demo principal rodando **inteira no navegador** (SQLite em WebAssembly, sem servidor); demo opcional com a API real no plano gratuito do Render com PostgreSQL no Neon. Ver Fase 5.
+  - *Caio:* **só a demo no navegador.** Render e Neon ficam fora.
+- **D7. Modo de execução por configuração:** `MODO=local` (usuário único, sem login, uso pessoal) e `MODO=demo` (multiusuário, visitante, limites).
+
+## 6. Fases
+
+### Fase 0: Reconhecimento e higiene do repositório
+- [x] Mapear a estrutura real do projeto e atualizar a seção 3 deste arquivo com o que for diferente.
+- [x] Descrever como a demo do Pages funciona hoje.
+- [x] Rodar `git log --all --stat -- dados/` e checar se algum dado real já foi commitado em qualquer momento. **Se houver, parar e me avisar** (é preciso limpar o histórico antes de qualquer outra coisa).
+- [x] Garantir `dados/` no `.gitignore`; criar `dados/.gitkeep` e `.env.example`.
+- [x] Listar dependências e versões (Python, bibliotecas, React).
+- [x] Me entregar um resumo curto com as decisões da seção 5 que dependem do que foi encontrado.
+
+**Pronto quando:** o histórico está limpo de dados reais e eu aprovei o resumo.
+
+### Fase 1: Rede de segurança (seed e testes)
+- [ ] Criar `scripts/seed.py`: gera dados fictícios coerentes (contas, cartões, categorias, 2 a 3 anos de transações, metas, aportes, compras planejadas) com Faker e semente fixa, para resultados reproduzíveis.
+- [ ] Criar a suíte `tests/` com pytest, sempre sobre banco temporário. Cobrir o comportamento atual: saldos, limites de cartão, estorno ao apagar, metas, aportes, `GET /api/estado`.
+- [ ] Transformar em testes automáticos os cenários do relatório (concorrência com threads, validações, rota de migração). Os que revelam bugs entram marcados como `xfail` e viram verdes nas fases seguintes.
+- [ ] Documentar no README como rodar os testes.
+
+**Pronto quando:** `pytest` roda do zero e os bugs conhecidos estão cobertos por testes `xfail`.
+
+### Fase 2: Correções críticas na stack atual
+Corrige o que corrompe saldo ou derruba a tela, antes de qualquer migração (detalhes na seção 7).
+- [ ] Transações do banco atômicas: ler dentro da transação, `BEGIN IMMEDIATE`, `timeout`, modo WAL (itens 1, 2 e 8).
+- [ ] Proteger a rota de migração do `localStorage` (item 16).
+- [ ] Conferir `Origin`, `Host` e `Content-Type` nas escritas, e limitar o tamanho do corpo (itens 7 e 19).
+- [ ] Rejeitar números não finitos e datas nulas ou inválidas no servidor (itens 3 e 4).
+
+> *Fase 0:* tudo isto já está no código (commit `a7a8151`) e coberto por `testes/test_servidor.py`. Proposta: na Fase 1 os testes desses itens entram **verdes** (não `xfail`) e a Fase 2 vira só conferência.
+
+**Pronto quando:** os `xfail` desses itens passam a verde e o uso pessoal continua funcionando.
+
+### Fase 3: Front-end: camada de dados e correções de tela
+- [ ] Extrair a camada de acesso a dados (`api.js`) com a interface comum; implementar o adaptador de API e o de `localStorage`.
+- [ ] Garantir que a demo do Pages passe a usar o adaptador de `localStorage` com dados do `seed` (exportado como JSON estático).
+- [ ] Corrigir `formatMoney` (sinal e cor para saldo negativo, item 5).
+- [ ] Permitir períodos maiores que 60 dias e um filtro por intervalo de datas (item 6).
+- [ ] Usar a data local, não UTC, em `todayISO()` (item 15).
+- [ ] Mensagens de erro com ícone adequado e formulário que só fecha após sucesso (item 22).
+- [ ] Tela de erro e README com a porta correta (item 23).
+
+> *Fase 0:* os itens 5, 15, 22 e 23 já estão feitos; do 6 já existe "Todo o período", falta o filtro por intervalo de datas. O que sobra de verdade: formalizar os adaptadores e trocar os dados embutidos em `demo.js` pelo JSON do `seed`.
+
+**Pronto quando:** a demo do Pages e o uso pessoal passam pelo mesmo código de front.
+
+### Fase 4: API v2 (FastAPI, ORM e migrações)
+- [ ] Modelar com SQLAlchemy 2 e criar a migração inicial no Alembic, reproduzindo o esquema atual.
+- [ ] Migrar as rotas para FastAPI **uma a uma**, mantendo o contrato. Rodar a **mesma suíte de testes** contra a API antiga e a nova para provar paridade.
+- [ ] Validação com Pydantic (limites de tamanho, datas ISO, números finitos, tipo × categoria, mensagens de erro claras): itens 9, 10, 17, 18, 20 e 21.
+- [ ] Regras de negócio: saldo inicial separado (13), recalcular a meta a partir dos aportes (12), aviso ao apagar meta com aportes (11), política para saldo negativo por aporte (14).
+- [ ] Suportar SQLite (local) e PostgreSQL (nuvem) pela mesma camada.
+- [ ] Escrever o script de migração do meu banco pessoal antigo para o novo esquema. Ele roda **só por mim**, em cópia, com backup antes.
+- [ ] Gerar a documentação OpenAPI (Swagger) automaticamente.
+
+**Pronto quando:** a suíte inteira passa na API nova, o Swagger está no ar e o uso pessoal local funciona com ela.
+
+### Fase 5: Modo demo online (autenticação, visitante e deploy)
+- [ ] Multiusuário: `usuario_id` em todas as tabelas, autenticação com JWT e senha com argon2 ou bcrypt.
+- [ ] Botão **"Entrar como visitante"**: cria um usuário temporário já com dados do `seed`, que expira em 24 horas, com tarefa de limpeza.
+- [ ] Rate limiting, limite de corpo, CORS restrito ao domínio do Pages, cabeçalhos de segurança.
+- [ ] **Demo principal, sem servidor:** novo adaptador do front que roda o banco **no navegador** (SQLite em WebAssembly, como `sqlite-wasm` ou `sql.js`), carregado com o `seed` e usando o mesmo esquema SQL da API. Custo zero, sem cold start, sem cartão, e cada visitante tem o próprio banco isolado.
+- [ ] ~~**Demo opcional com API real:** deploy da API FastAPI no plano gratuito do **Render** (sem cartão) com PostgreSQL no **Neon**.~~ *Fora: Caio escolheu só a demo no navegador.*
+- [ ] ~~Tratar as limitações do plano gratuito (tela "acordando o servidor...", queda para a demo no navegador).~~ *Fora, junto com o Render.*
+- [ ] ~~O disco do Render gratuito é efêmero.~~ *Fora, junto com o Render.*
+- [ ] ~~Configurar o front do Pages para escolher entre o adaptador de navegador e o de API.~~ *Fora, junto com o Render.*
+- [ ] Documentar o modo `MODO=local` × `MODO=demo` no README.
+
+**Pronto quando:** um visitante abre o link, clica em "Entrar como visitante" e usa o sistema sem afetar ninguém.
+
+### Fase 6: Qualidade, CI/CD e contêineres
+- [ ] GitHub Actions: lint (ruff), pytest com cobertura, build/validação do front, publicação automática no Pages.
+- [ ] `Dockerfile` e `docker-compose.yml` (API + PostgreSQL) para subir tudo com um comando.
+- [ ] Pre-commit com ruff e verificação que bloqueia commit de qualquer coisa dentro de `dados/`.
+- [ ] Badges de CI e cobertura no README.
+
+**Pronto quando:** todo push roda os testes e o merge na `main` publica a demo.
+
+### Fase 7: Meu Dinheiro Analytics (dados)
+Fonte: o banco de **dados sintéticos** gerado pelo `seed`. Nunca dados reais.
+- [ ] Pasta `analytics/` com ETL em Python (pandas) que extrai da API ou do banco, limpa e carrega no warehouse.
+- [ ] Esquema estrela em um schema `dw` no PostgreSQL: `fato_transacao`, `dim_tempo`, `dim_categoria`, `dim_conta`, `dim_tipo`. Começar só com a fato e duas dimensões.
+- [ ] Orquestração com **Prefect** (escolha do Caio) no Docker Compose: execução diária, retry e logs. Isso roda **local**, para demonstrar a habilidade.
+- [ ] Versão gratuita e publicada do pipeline: um workflow agendado do **GitHub Actions** (cron) executa o mesmo ETL e grava o resultado em Parquet ou DuckDB.
+- [ ] Consultas SQL analíticas (window functions, CTEs) versionadas em `analytics/sql/`.
+- [ ] Dashboard público e gratuito em **Streamlit** (escolha do Caio; Streamlit Community Cloud, a confirmar se continua gratuito e sem cartão) lendo os dados do ETL. Gráficos: gasto por categoria, evolução mensal, receita × despesa, uso do limite dos cartões, progresso das metas.
+- [ ] Opcional: previsão simples de gastos do próximo mês, com métricas explicadas.
+- [ ] Prefect não tem hospedagem gratuita fácil para este caso: publicar prints e GIFs no README e manter o `docker compose up` como forma de reproduzir.
+
+**Pronto quando:** `docker compose up` sobe o pipeline, o warehouse e o dashboard com dados fictícios.
+
+### Fase 8: Documentação e vitrine
+- [ ] README com: o que é, links das demos, GIFs, diagrama de arquitetura, stack, como rodar, como testar.
+- [ ] Pasta `docs/adr/` com decisões curtas (por que FastAPI, por que dois adaptadores, por que centavos, por que SQLite local e PostgreSQL na nuvem).
+- [ ] Seção "Bugs encontrados e como corrigi" baseada no relatório de estresse, sem dados reais.
+- [ ] Texto curto para a página do meu portfólio: problema, stack, desafios e resultados.
+
+### Fase 9 (opcional): Segundo back-end
+Só se eu pedir. Escolher entre uma API em **Spring Boot** (para vagas Java) ou um **serviço de notificações com fila** (Redis + Celery), em repositório separado.
+
+## 7. Mapa do relatório de estresse para as fases
+
+| Itens | Assunto | Fase | Situação na Fase 0 |
+|-------|---------|------|--------------------|
+| 1, 2, 8 | Concorrência: estorno duplo, cobrança duplicada, `database is locked` | 2 | já corrigido (`a7a8151`) |
+| 3, 4 | Tela em branco (data nula, valor infinito) | 2 (servidor) e 4 (Pydantic) | já corrigido no servidor |
+| 7, 19 | `Origin`/`Host`/`Content-Type` e tamanho do corpo | 2 | já corrigido |
+| 16 | Rota de migração que apaga os dados | 2 | já corrigido |
+| 5, 6, 15, 22, 23 | Sinal do saldo, período de 60 dias, data UTC, erros no formulário, porta | 3 | já corrigido; falta filtro por intervalo de datas (6) |
+| 9, 10, 17, 18, 20, 21 | Validação, mensagens de erro, listagem de pasta, `%00` | 4 | já corrigido no servidor atual; refazer com Pydantic |
+| 11, 12, 13, 14 | Regras de negócio de metas, saldo inicial e aportes | 4 | 11, 12, 14 em parte; 13 pendente |
+
+## 8. Definição de pronto global
+
+- [ ] Todos os 23 itens do relatório estão corrigidos ou têm decisão registrada em um ADR.
+- [ ] Suíte de testes automatizada passando no CI.
+- [x] Nenhum dado real no repositório nem no histórico (`git log --all -- dados/` vazio).
+- [ ] Demo do Pages e uso pessoal local funcionando (demo com API saiu do escopo).
+- [ ] README e ADRs completos.
+
+## 9. Perguntas para eu responder no início
+
+1. Como a demo do Pages funciona hoje (dados vêm de onde)?
+   R: Respondido pelo Claude na seção 3.1: `js/data/demo.js`, dados fictícios no `localStorage` do navegador.
+2. Aceito que a demo com API real tenha cold start de cerca de 1 minuto (Render gratuito) ou prefiro só a demo no navegador?
+   R: Demo no navegador.
+3. Airflow ou Prefect para a orquestração local?
+   R: Prefect.
+4. Streamlit (público e gratuito) ou Metabase (só local) para o dashboard?
+   R: Streamlit.
