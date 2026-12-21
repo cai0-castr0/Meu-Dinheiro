@@ -40,7 +40,7 @@
 
 ### 3.1 O que a Fase 0 encontrou no código (21/12/2026, `main` em `8d8c8bd`)
 
-**O código contradiz o plano em um ponto grande:** os 23 problemas do relatório de 18/12 **já foram corrigidos** no commit `a7a8151` ("Corrige os 23 bugs do teste de estresse"), e um segundo teste de estresse em 21/12 (`testes/RELATORIO.md`) passou: 21 de 21 testes do servidor, 47.000 pedidos de paridade demo × servidor sem diferença, 10 de 10 testes no navegador. Já existem:
+**O código contradiz o plano em um ponto grande:** os 23 problemas do relatório de 18/12 **já foram corrigidos** no commit `a7a8151` ("Corrige os 23 bugs do teste de estresse"), e um segundo teste de estresse em 21/12 (`tests/RELATORIO.md`) passou: 21 de 21 testes do servidor, 47.000 pedidos de paridade demo × servidor sem diferença, 10 de 10 testes no navegador. Já existem:
 
 - `BEGIN IMMEDIATE`, modo WAL, `timeout`/`busy_timeout` de 30 s e leitura dentro da transação (`backend/banco.py`): itens 1, 2 e 8.
 - Conferência de `Host` (421) e `Origin` (403), corpo só JSON (415) e até 1 MB (413), sem listagem de pasta, `%00` tratado (`backend/rotas.py`): itens 7, 19, 20, 21.
@@ -65,13 +65,13 @@ backend/pluggy.py, sincronizacao.py   sincronização Open Finance via Pluggy (c
 index.html, css/, js/core, js/components, js/screens, js/app.jsx   front-end
 js/data/api.js              camada de dados: chama /api ou, no modo demo, js/data/demo.js
 js/data/demo.js             "servidor" em JavaScript com as mesmas regras, sobre localStorage
-testes/                     unittest (test_servidor.py), paridade demo × servidor (Node), e2e (Playwright)
+tests/                     unittest (test_servidor.py), paridade demo × servidor (Node), e2e (Playwright)
 docs/                       capturas de tela
 ```
 
 **Respostas às premissas:**
 
-- **Demo do Pages:** é estática, sem back-end. O Pages publica a `main` a partir da raiz. Em `js/data/api.js`, se `MODO_DEMO` estiver ligado (endereço `*.github.io` ou `?demo=1`), cada chamada vai para `demoRequisicao()` em `js/data/demo.js`, que reimplementa em JavaScript as regras de `repositorio.py` e `sincronizacao.py` e guarda um banco fictício no `localStorage` (chave `meuDinheiroDemo_v1`), com datas relativas a hoje e botão "Restaurar dados de exemplo". Nada vai para `/api`. A paridade com o Python é conferida por `testes/paridade-demo.mjs`.
+- **Demo do Pages:** é estática, sem back-end. O Pages publica a `main` a partir da raiz. Em `js/data/api.js`, se `MODO_DEMO` estiver ligado (endereço `*.github.io` ou `?demo=1`), cada chamada vai para `demoRequisicao()` em `js/data/demo.js`, que reimplementa em JavaScript as regras de `repositorio.py` e `sincronizacao.py` e guarda um banco fictício no `localStorage` (chave `meuDinheiroDemo_v1`), com datas relativas a hoje e botão "Restaurar dados de exemplo". Nada vai para `/api`. A paridade com o Python é conferida por `tests/paridade-demo.mjs`.
 - **Build:** não há. React 18.2, ReactDOM e Babel standalone 7.24.7 vêm de CDN (cdnjs) e o JSX é compilado no navegador; Tailwind também via CDN (`cdn.tailwindcss.com`). A ordem das tags `<script>` no `index.html` importa (escopo global).
 - **Dinheiro:** `REAL` (float) arredondado a 2 casas (`round(..., 2)` no SQL e no Python). O saldo da conta é uma **coluna armazenada** (`contas.saldo`), alterada a cada transação, edição, exclusão e aporte (`_aplicar_no_saldo`). Não há saldo inicial separado: editar a conta sobrescreve o saldo. Limite usado do cartão segue a mesma lógica (`cartoes.limite_usado`).
 - **Porta:** 8080. Uso pessoal: `py servidor.py` na pasta do projeto e abrir `http://localhost:8080` (escuta só em `127.0.0.1`). O README e a tela de erro já citam 8080.
@@ -132,10 +132,14 @@ Mostrar a recrutadores de **full stack, back-end e dados júnior** um projeto re
 **Pronto quando:** o histórico está limpo de dados reais e eu aprovei o resumo.
 
 ### Fase 1: Rede de segurança (seed e testes)
-- [ ] Criar `scripts/seed.py`: gera dados fictícios coerentes (contas, cartões, categorias, 2 a 3 anos de transações, metas, aportes, compras planejadas) com Faker e semente fixa, para resultados reproduzíveis.
-- [ ] Criar a suíte `tests/` com pytest, sempre sobre banco temporário. Cobrir o comportamento atual: saldos, limites de cartão, estorno ao apagar, metas, aportes, `GET /api/estado`.
-- [ ] Transformar em testes automáticos os cenários do relatório (concorrência com threads, validações, rota de migração). Os que revelam bugs entram marcados como `xfail` e viram verdes nas fases seguintes.
-- [ ] Documentar no README como rodar os testes.
+- [x] Criar `scripts/seed.py`: gera dados fictícios coerentes (contas, cartões, categorias, 2 a 3 anos de transações, metas, aportes, compras planejadas) com Faker e semente fixa, para resultados reproduzíveis.
+- [x] Criar a suíte `tests/` com pytest, sempre sobre banco temporário. Cobrir o comportamento atual: saldos, limites de cartão, estorno ao apagar, metas, aportes, `GET /api/estado`.
+- [x] Transformar em testes automáticos os cenários do relatório (concorrência com threads, validações, rota de migração). Os que revelam bugs entram marcados como `xfail` e viram verdes nas fases seguintes.
+- [x] Documentar no README como rodar os testes.
+
+> *Feito (21/12/2026, branch `fase-1-seed-e-testes`):* `testes/` virou `tests/`; 109 testes passam e 4 são `xfail` (itens 11, 12, 13 e o achado abaixo); cobertura de 91% em `backend/` + `scripts/`. `servidor.py --banco arquivo.db` abre um banco gerado pelo seed sem tocar em `dados/`. Trava no `conftest.py` reprova qualquer teste que aponte para `dados/`.
+>
+> **Achado novo:** o esquema não tem **pagamento de fatura**. O limite usado do cartão só cresce (ou é zerado à mão editando o cartão), e o dinheiro gasto no cartão nunca sai de conta nenhuma. O seed simula o pagamento no vencimento (sai da conta, fica no resumo), e um `xfail` registra o efeito colateral. Entra na Fase 4, junto com o saldo inicial (D5).
 
 **Pronto quando:** `pytest` roda do zero e os bugs conhecidos estão cobertos por testes `xfail`.
 
@@ -146,7 +150,7 @@ Corrige o que corrompe saldo ou derruba a tela, antes de qualquer migração (de
 - [ ] Conferir `Origin`, `Host` e `Content-Type` nas escritas, e limitar o tamanho do corpo (itens 7 e 19).
 - [ ] Rejeitar números não finitos e datas nulas ou inválidas no servidor (itens 3 e 4).
 
-> *Fase 0:* tudo isto já está no código (commit `a7a8151`) e coberto por `testes/test_servidor.py`. Proposta: na Fase 1 os testes desses itens entram **verdes** (não `xfail`) e a Fase 2 vira só conferência.
+> *Fase 0:* tudo isto já está no código (commit `a7a8151`) e coberto por `tests/test_servidor.py`. Proposta: na Fase 1 os testes desses itens entram **verdes** (não `xfail`) e a Fase 2 vira só conferência.
 
 **Pronto quando:** os `xfail` desses itens passam a verde e o uso pessoal continua funcionando.
 

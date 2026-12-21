@@ -67,7 +67,9 @@ backend/sincronizacao.py    grava no banco o que veio da Pluggy (sem duplicar) e
 backend/pluggy.exemplo.json modelo do arquivo de credenciais dados/pluggy.json
 dados/meu-dinheiro.db       o banco (criado na 1ª execução, fora do Git)
 dados/pluggy.json           suas credenciais da Pluggy (você cria; fora do Git)
-testes/                     testes automáticos e o relatório do teste de estresse
+tests/                      testes automáticos (pytest) e o relatório do teste de estresse
+scripts/seed.py             gera um banco com dados fictícios (Faker, semente fixa) para testes e demo
+PLANO.md                    plano de evolução do projeto, fase a fase
 docs/                       capturas de tela usadas neste README
 
 index.html                  página principal: carrega bibliotecas, CSS e scripts na ordem
@@ -167,15 +169,58 @@ O arquivo `.nojekyll` faz o GitHub entregar os arquivos como estão.
 
 ## Testes
 
-Os testes ficam em `testes/` e nunca tocam no seu `dados/meu-dinheiro.db`
-(cada execução cria um banco temporário). O relatório completo do último teste
-de estresse está em [testes/RELATORIO.md](testes/RELATORIO.md).
+Os testes ficam em `tests/` e nunca tocam no seu `dados/meu-dinheiro.db`: cada
+teste cria um banco temporário, e uma trava no `tests/conftest.py` faz o teste
+falhar se o backend chegar a apontar para `dados/`. O relatório do último teste
+de estresse está em [tests/RELATORIO.md](tests/RELATORIO.md).
+
+O app só usa a biblioteca padrão do Python; os testes precisam de três pacotes:
 
 ```
-py -m unittest discover -s testes -v      # servidor: segurança, regras, concorrência, volume, Pluggy falsa
-node testes/paridade-demo.mjs 4000        # demo x servidor com pedidos aleatórios (precisa de Node)
-node testes/e2e-navegador.mjs             # navegador automático (precisa de Node e playwright-core)
+py -m pip install -r requirements-dev.txt
+py -m pytest                       # tudo (≈ 15 s)
+py -m pytest -m "not lento"        # pula concorrência e volume
+py -m pytest --cov=backend --cov=scripts    # com cobertura
 ```
+
+| Arquivo | O que cobre |
+|---|---|
+| `test_contas_e_transacoes.py` | saldo, estorno ao apagar, edição, centavos, saldo negativo |
+| `test_cartoes.py` | limite usado, compra acima do limite, receita no cartão |
+| `test_metas_e_listas.py` | aportes, alvo, devolução ao apagar meta, compras planejadas, lista rápida |
+| `test_estado_e_validacoes.py` | `GET /api/estado` e 25 entradas inválidas recusadas sem mudar nada |
+| `test_concorrencia.py` | threads: estorno duplo, limite estourado, aportes e `database is locked` |
+| `test_migracao.py` | rota única de migração do localStorage antigo |
+| `test_seed.py` | o seed é reproduzível, coerente e nunca grava em `dados/` |
+| `test_servidor.py` | servidor HTTP de verdade: arquivos privados, Host/Origin, corpo, volume, Pluggy falsa |
+
+Testes marcados como `xfail` descrevem regras que ainda não existem e que o
+[PLANO.md](PLANO.md) resolve nas próximas fases; quando uma delas for feita, o
+teste passa e o pytest avisa para tirar a marcação.
+
+Sem pytest, o teste do servidor também roda só com o Python:
+`py -m unittest discover -s tests -p "test_servidor.py"`.
+Com Node (fora do seu PC, por exemplo no CI):
+
+```
+node tests/paridade-demo.mjs 4000        # demo x servidor com pedidos aleatórios
+node tests/e2e-navegador.mjs             # navegador automático (precisa de playwright-core)
+```
+
+## Dados fictícios (seed)
+
+```
+py -m pip install -r requirements-dev.txt
+py scripts/seed.py --saida C:\temp\demo.db                  # 3 anos de dados, semente 42
+py scripts/seed.py --saida C:\temp\demo.db --semente 7 --anos 2 --hoje 2026-12-21 --json C:\temp\demo.json --forcar
+```
+
+Gera contas, cartões, categorias, 2 a 3 anos de transações, metas com aportes,
+compras planejadas e lista rápida, com saldos que batem com a história. Com a
+mesma semente e a mesma data o resultado é idêntico. O script se recusa a
+gravar dentro de `dados/`. Para abrir o painel com esses dados sem mexer no seu
+banco: `py servidor.py --banco C:\temp\demo.db` (a porta continua opcional:
+`py servidor.py 9000 --banco ...`).
 
 ## Consultar o banco
 
