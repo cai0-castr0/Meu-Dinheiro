@@ -1,14 +1,16 @@
 /* ================= modo demonstração (sem servidor) =================
    Usado na versão publicada no GitHub Pages (ou em qualquer endereço com ?demo=1).
-   Em vez de chamar o servidor Python, o painel conversa com este arquivo, que
-   reproduz em JavaScript as mesmas regras do backend/repositorio.py e do
-   backend/sincronizacao.py, sobre tabelas guardadas na memória do navegador.
+   Em vez de chamar a API, o painel conversa com este arquivo, que roda um banco
+   SQLite de verdade dentro do navegador (sql.js, o SQLite compilado para WebAssembly).
 
-   - Os dados são fictícios e ficam só neste navegador (localStorage). Nada é enviado
-     para lugar nenhum: a demonstração não tem servidor.
-   - A sincronização com os bancos usa um "Banco Exemplo" inventado.
-   - As mensagens de erro são as mesmas do servidor. tests/paridade-demo.mjs roda
-     milhares de operações aleatórias nos dois e confere se o resultado é igual. */
+   - O banco é criado com o mesmo SQL da API v2 (as tabelas que o Alembic cria, com as
+     mesmas restrições) e carregado com os dados fictícios do seed (js/data/demo-dados.js).
+   - As regras são as de api/servicos.py e api/esquemas.py, escritas em JavaScript sobre
+     esse banco, com as mesmas mensagens de erro. tests/paridade-demo.mjs faz milhares de
+     pedidos aleatórios na demo e na API v2 e confere se o resultado é igual.
+   - Cada visitante tem o próprio banco, guardado só no navegador dele (localStorage).
+     Nada é enviado para lugar nenhum, e não há login.
+   - A sincronização com os bancos usa um "Banco Exemplo" inventado. */
 
 const MODO_DEMO = (() => {
   try {
@@ -18,337 +20,424 @@ const MODO_DEMO = (() => {
   } catch (e) { return false; }
 })();
 
-const DEMO_CHAVE = "meuDinheiroDemo_v2"; // v2: dados do seed (a v1 tinha 6 meses fixos no código)
+const DEMO_CHAVE = "meuDinheiroDemo_v3"; // v3: banco SQLite (sql.js) com o esquema da API v2
+const DEMO_CHAVES_ANTIGAS = ["meuDinheiroDemo_v1", "meuDinheiroDemo_v2"];
+const SQLJS_VERSAO = "1.17.0";
+const SQLJS_URL = "https://cdn.jsdelivr.net/npm/sql.js@" + SQLJS_VERSAO + "/dist/";
 
 const Demo = (() => {
   const PRIORIDADES = ["Alta", "Média", "Baixa"];
-  const VALOR_MAXIMO = 1000000000;
+  const VALOR_MAXIMO = 1000000000;   // R$ 1 bilhão
   const TAMANHO_TEXTO = 120;
-  const TABELAS = ["configuracao", "contas", "cartoes", "categorias", "transacoes", "metas", "aportes_meta",
+  const ID_MAXIMO = 2 ** 31 - 1;
+  const TABELAS = ["configuracao", "categorias", "contas", "cartoes", "metas", "transacoes", "aportes_meta",
                    "compras_planejadas", "compras_rapidas", "sincronizacoes", "transacoes_ignoradas"];
 
   class ErroDeNegocio extends Error {
     constructor(mensagem, status = 400) { super(mensagem); this.mensagem = mensagem; this.status = status; }
   }
+  class ErroDeValidacao extends ErroDeNegocio {} // o que o Pydantic recusaria antes de chegar à regra
 
-  let db = null; // { tabelas..., seq: { tabela: último id } }
+  let SQL = null;   // a biblioteca sql.js
+  let db = null;    // o banco aberto
+  let iniciando = null;
 
   /* ------------------------------------------------------------ utilidades */
-  const round2 = (n) => Number((Number(n) || 0).toFixed(2));
-  const tamanho = (s) => Array.from(s).length;
-  const brl = (v) => "R$ " + Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    .replace(/,/g, "X").replace(/\./g, ",").replace(/X/g, ".");
   const doisDig = (n) => String(n).padStart(2, "0");
   const isoDe = (d) => d.getFullYear() + "-" + doisDig(d.getMonth() + 1) + "-" + doisDig(d.getDate());
   const hoje = () => isoDe(new Date());
   const agora = () => { const d = new Date(); return isoDe(d) + " " + doisDig(d.getHours()) + ":" + doisDig(d.getMinutes()) + ":" + doisDig(d.getSeconds()); };
-  const ehTextoOuNumero = (v) => typeof v === "string" || typeof v === "number";
+  const tamanho = (s) => Array.from(s).length;
   const vazio = (v) => v === null || v === undefined;
-
-  function inserir(tabela, linha) {
-    const id = linha.id !== undefined && linha.id !== null ? linha.id : (db.seq[tabela] || 0) + 1;
-    db.seq[tabela] = Math.max(db.seq[tabela] || 0, id);
-    const nova = { ...linha, id };
-    db[tabela].push(nova);
-    return id;
+  const ehObjeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+  const paraReais = (c) => (c === null || c === undefined ? null : c / 100);
+  /* bool() do Python: [], {}, 0, "" e null são falsos; o resto é verdadeiro */
+  const verdadeiro = (v) => !(vazio(v) || v === false || v === 0 || v === "" ||
+    (Array.isArray(v) && v.length === 0) || (ehObjeto(v) && Object.keys(v).length === 0));
+  /* 1234567 -> "R$ 12.345,67" (api/dinheiro.py) */
+  function brl(centavos) {
+    const a = Math.abs(centavos);
+    const inteiro = String(Math.floor(a / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    return (centavos < 0 ? "-R$ " : "R$ ") + inteiro + "," + doisDig(a % 100);
   }
-  const achar = (tabela, id) => db[tabela].find((l) => l.id === id) || null;
-  const config = (chave) => { const l = db.configuracao.find((c) => c.chave === chave); return l ? l.valor : null; };
-  function gravarConfig(chave, valor) {
-    const l = db.configuracao.find((c) => c.chave === chave);
-    if (l) l.valor = String(valor); else db.configuracao.push({ chave, valor: String(valor) });
+  /* round(x, 2) do Python, em centavos: arredonda pelo valor exato do número e, no empate
+     exato (só acontece com múltiplos de 1/8, como 0,125), para o par. */
+  function centavosDe(x) {
+    const a = Math.abs(x);
+    let k;
+    if (Number.isInteger(a * 8) && !Number.isInteger(a * 100)) { const f = Math.floor(a * 100); k = f % 2 === 0 ? f : f + 1; }
+    else k = Number(a.toFixed(2).replace(".", ""));
+    return x < 0 && k ? -k : k;
+  }
+  /* para_centavos do Python: Decimal(str(x)) * 100, arredondando meio centavo para cima */
+  function paraCentavos(x) {
+    const s = String(x);
+    if (/e/i.test(s)) return Math.round(x * 100);
+    const [i, f = ""] = s.replace("-", "").split(".");
+    let c = Number(i) * 100 + Number((f + "00").slice(0, 2));
+    if ((f[2] || "0") >= "5") c += 1;
+    return s.startsWith("-") ? -c : c;
   }
 
-  /* ------------------------------------------------------------- validação
-     Mesmas regras e mensagens de backend/repositorio.py. */
+  /* ------------------------------------------------------------ banco (SQL) */
+  const param = (v) => (v === undefined ? null : v === true ? 1 : v === false ? 0 : v);
+  function linhas(sql, params = []) {
+    const st = db.prepare(sql);
+    try {
+      st.bind(params.map(param));
+      const saida = [];
+      while (st.step()) saida.push(st.getAsObject());
+      return saida;
+    } finally { st.free(); }
+  }
+  const uma = (sql, params) => linhas(sql, params)[0] || null;
+  const valor = (sql, params) => { const l = uma(sql, params); return l ? Object.values(l)[0] : null; };
+  const executar = (sql, params = []) => { db.run(sql, params.map(param)); };
+  function inserir(sql, params) { executar(sql, params); return valor("SELECT last_insert_rowid() AS id"); }
+  const lerConfig = (chave) => valor("SELECT valor FROM configuracao WHERE chave = ?", [chave]);
+  function gravarConfig(chave, v) {
+    executar("INSERT INTO configuracao (chave, valor) VALUES (?, ?) ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor", [chave, String(v)]);
+  }
+
+  /* --------------------------------------------------------------- validação
+     Mesmas regras, na mesma ordem dos campos, de api/esquemas.py. Dinheiro vira centavos. */
   function texto(dados, campo, obrigatorio = true, maximo = TAMANHO_TEXTO) {
-    let valor = dados[campo];
-    if (!vazio(valor) && !ehTextoOuNumero(valor)) throw new ErroDeNegocio(`O campo '${campo}' precisa ser um texto.`);
-    valor = vazio(valor) ? "" : String(valor).trim();
-    if (obrigatorio && !valor) throw new ErroDeNegocio(`O campo '${campo}' é obrigatório.`);
-    if (tamanho(valor) > maximo) throw new ErroDeNegocio(`O campo '${campo}' pode ter no máximo ${maximo} caracteres.`);
-    return valor || null;
+    let v = dados[campo];
+    if (!vazio(v) && typeof v !== "string" && typeof v !== "number") throw new ErroDeValidacao(`O campo '${campo}' precisa ser um texto.`);
+    v = vazio(v) ? "" : String(v).trim();
+    if (obrigatorio && !v) throw new ErroDeValidacao(`O campo '${campo}' é obrigatório.`);
+    if (tamanho(v) > maximo) throw new ErroDeValidacao(`O campo '${campo}' pode ter no máximo ${maximo} caracteres.`);
+    return v || null;
   }
-  function numero(dados, campo, { obrigatorio = true, minimo = null, maximo = VALOR_MAXIMO } = {}) {
-    const valor = dados[campo];
-    if (vazio(valor) || (typeof valor === "string" && !valor.trim())) {
-      if (obrigatorio) throw new ErroDeNegocio(`O campo '${campo}' é obrigatório.`);
+  const NUMERO = /^[+-]?(\d(_?\d)*(\.(\d(_?\d)*)?)?|\.\d(_?\d)*)([eE][+-]?\d(_?\d)*)?$/;
+  function dinheiro(dados, campo, { obrigatorio = true, minimo = null } = {}) {
+    const v = dados[campo];
+    if (vazio(v) || (typeof v === "string" && !v.trim())) {
+      if (obrigatorio) throw new ErroDeValidacao(`O campo '${campo}' é obrigatório.`);
       return null;
     }
-    if (!ehTextoOuNumero(valor)) throw new ErroDeNegocio(`O campo '${campo}' precisa ser um número.`);
-    const s = String(valor).trim().replaceAll(",", ".");
-    let n = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s) ? Number(s) : NaN;
-    if (!Number.isFinite(n)) throw new ErroDeNegocio(`O campo '${campo}' precisa ser um número.`);
-    n = round2(n);
-    if (minimo !== null && n < minimo) throw new ErroDeNegocio(`O campo '${campo}' precisa ser no mínimo ${brl(minimo)}.`);
-    if (Math.abs(n) > maximo) throw new ErroDeNegocio(`O campo '${campo}' passa do máximo permitido (${brl(maximo)}).`);
-    return n;
+    if (typeof v !== "string" && typeof v !== "number") throw new ErroDeValidacao(`O campo '${campo}' precisa ser um número.`);
+    const s = String(v).trim().replaceAll(",", ".");
+    const n = NUMERO.test(s) ? Number(s.replaceAll("_", "")) : NaN;
+    if (!Number.isFinite(n)) throw new ErroDeValidacao(`O campo '${campo}' precisa ser um número.`);
+    if (Math.abs(n) > VALOR_MAXIMO) throw new ErroDeValidacao(`O campo '${campo}' passa do máximo permitido (${brl(VALOR_MAXIMO * 100)}).`);
+    const c = centavosDe(n);
+    if (minimo !== null && c < minimo) throw new ErroDeValidacao(`O campo '${campo}' precisa ser no mínimo ${brl(minimo)}.`);
+    return c;
   }
   function inteiro(dados, campo, padrao = null) {
-    let valor = dados[campo];
-    if (vazio(valor) || valor === "") return padrao;
-    if (typeof valor === "string" && /^\s*-?\d{1,15}\s*$/.test(valor)) valor = Number(valor.trim());
-    if (typeof valor !== "number" || !Number.isInteger(valor) || Math.abs(valor) >= 1e15)
-      throw new ErroDeNegocio(`O campo '${campo}' precisa ser um número inteiro.`);
-    return valor;
+    let v = dados[campo];
+    if (vazio(v) || v === "") return padrao;
+    if (typeof v === "string" && /^-?\d{1,15}$/.test(v.trim())) v = Number(v.trim());
+    if (typeof v !== "number" || !Number.isInteger(v) || Math.abs(v) >= 1e15)
+      throw new ErroDeValidacao(`O campo '${campo}' precisa ser um número inteiro.`);
+    return v;
   }
   function data(dados, campo, obrigatorio = true) {
-    const valor = texto(dados, campo, obrigatorio);
-    if (valor === null) return null;
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor);
+    const v = texto(dados, campo, obrigatorio);
+    if (v === null) return null;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
     const a = m && Number(m[1]), mes = m && Number(m[2]), d = m && Number(m[3]);
-    const dt = m && new Date(Date.UTC(2000, mes - 1, d));
-    const valida = m && a >= 1 && mes >= 1 && mes <= 12 && d >= 1 && dt.getUTCMonth() === mes - 1 &&
-      (mes !== 2 || d <= 28 || (d === 29 && (a % 4 === 0 && (a % 100 !== 0 || a % 400 === 0))));
-    if (!valida) throw new ErroDeNegocio(`Data inválida em '${campo}' (use AAAA-MM-DD).`);
-    if (a < 1900 || a > 2100) throw new ErroDeNegocio(`A data em '${campo}' precisa estar entre 1900 e 2100.`);
-    return valor;
+    const bissexto = a % 4 === 0 && (a % 100 !== 0 || a % 400 === 0);
+    const dias = [31, bissexto ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if (!m || a < 1 || mes < 1 || mes > 12 || d < 1 || d > dias[mes - 1]) throw new ErroDeValidacao(`Data inválida em '${campo}' (use AAAA-MM-DD).`);
+    if (a < 1900 || a > 2100) throw new ErroDeValidacao(`A data em '${campo}' precisa estar entre 1900 e 2100.`);
+    return v;
   }
   function prioridade(dados) {
-    const p = dados.prioridade || "Média";
-    if (!PRIORIDADES.includes(p)) throw new ErroDeNegocio("Prioridade inválida.");
+    const p = verdadeiro(dados.prioridade) ? dados.prioridade : "Média";
+    if (!PRIORIDADES.includes(p)) throw new ErroDeValidacao("Prioridade inválida.");
     return p;
   }
-  function existe(tabela, id) { if (!achar(tabela, id)) throw new ErroDeNegocio("Registro não encontrado.", 404); }
+
+  /* --------------------------------------------------------------- consultas */
+  function buscar(tabela, id, mensagem = "Registro não encontrado.") {
+    const linha = id !== null && id > 0 && id <= ID_MAXIMO ? uma(`SELECT * FROM ${tabela} WHERE id = ?`, [id]) : null;
+    if (!linha) throw new ErroDeNegocio(mensagem, 404);
+    return linha;
+  }
   function categoria(chave, tipo = null) {
     if (chave === null) return null;
-    const c = db.categorias.find((x) => x.chave === chave);
+    const c = uma("SELECT tipo FROM categorias WHERE chave = ?", [chave]);
     if (!c) throw new ErroDeNegocio("Categoria não encontrada.");
     if (tipo !== null && c.tipo !== tipo)
       throw new ErroDeNegocio(tipo === "expense" ? "Essa categoria é de receita, não de despesa." : "Essa categoria é de despesa, não de receita.");
     return chave;
   }
+  function totalMetas() {
+    const t = {};
+    linhas("SELECT meta_id, SUM(valor_centavos) AS total FROM aportes_meta GROUP BY meta_id").forEach((l) => { t[l.meta_id] = l.total; });
+    return t;
+  }
 
-  /* --------------------------------------------------------------- leitura */
-  function porDataId(a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : a.id - b.id; }
+  /* ----------------------------------------------------------------- leitura */
   function estado() {
     const aportes = {};
-    [...db.aportes_meta].sort(porDataId).forEach((a) => { (aportes[a.meta_id] = aportes[a.meta_id] || []).push({ data: a.data, valor: a.valor }); });
-    const ultima = db.sincronizacoes[db.sincronizacoes.length - 1];
-    const porId = (a, b) => a.id - b.id;
+    linhas("SELECT meta_id, data, valor_centavos FROM aportes_meta ORDER BY data, id")
+      .forEach((a) => { (aportes[a.meta_id] = aportes[a.meta_id] || []).push({ data: a.data, valor: paraReais(a.valor_centavos) }); });
+    const totais = totalMetas();
+    const ultima = uma("SELECT * FROM sincronizacoes ORDER BY id DESC LIMIT 1");
     return {
-      contas: [...db.contas].sort(porId).map((c) => ({ id: c.id, nome: c.nome, saldo: c.saldo, sincronizada: !!c.externo_id })),
-      cartoes: [...db.cartoes].sort(porId).map((c) => ({ id: c.id, nome: c.nome, limiteTotal: c.limite_total, limiteUsado: c.limite_usado,
-        fechamento: c.fechamento, vencimento: c.vencimento, sincronizada: !!c.externo_id })),
-      categorias: db.categorias.filter((c) => c.tipo === "expense").map((c) => ({ key: c.chave, label: c.nome, color: c.cor, limiteMensal: c.limite_mensal })),
-      transacoes: [...db.transacoes].sort(porDataId).map((t) => ({ id: t.id, titulo: t.titulo, data: t.data, categoria: t.categoria, tipo: t.tipo, valor: t.valor,
-        origemTipo: t.conta_id !== null ? "conta" : "cartao", origemId: t.conta_id !== null ? t.conta_id : t.cartao_id, sincronizada: !!t.externo_id })),
-      metas: [...db.metas].sort(porId).map((m) => ({ id: m.id, titulo: m.titulo, valorAlvo: m.valor_alvo, valorAtual: m.valor_atual, categoria: m.categoria,
-        dataLimite: m.data_limite, prioridade: m.prioridade, aportes: aportes[m.id] || [] })),
-      comprasPlanejadas: [...db.compras_planejadas].sort(porId).map((p) => ({ id: p.id, nome: p.nome, categoria: p.categoria, valorEstimado: p.valor_estimado,
-        dataDesejada: p.data_desejada, prioridade: p.prioridade, comprado: !!p.comprado })),
-      comprasRapidas: [...db.compras_rapidas].sort(porId).map((q) => ({ id: q.id, nome: q.nome, quantidade: q.quantidade, valorReal: q.valor_real, marcado: !!q.marcado })),
-      precisaMigrarLocalStorage: config("migrado_localstorage") === null,
+      contas: linhas("SELECT * FROM contas ORDER BY id").map((c) => ({ id: c.id, nome: c.nome, saldo: paraReais(c.saldo_centavos),
+        saldoInicial: paraReais(c.saldo_inicial_centavos), sincronizada: c.externo_id !== null })),
+      cartoes: linhas("SELECT * FROM cartoes ORDER BY id").map((c) => ({ id: c.id, nome: c.nome, limiteTotal: paraReais(c.limite_total_centavos),
+        limiteUsado: paraReais(c.limite_usado_centavos), fechamento: c.fechamento, vencimento: c.vencimento, sincronizada: c.externo_id !== null })),
+      categorias: linhas("SELECT * FROM categorias WHERE tipo = 'expense' ORDER BY ordem, chave")
+        .map((c) => ({ key: c.chave, label: c.nome, color: c.cor, limiteMensal: paraReais(c.limite_mensal_centavos) })),
+      transacoes: linhas("SELECT * FROM transacoes ORDER BY data, id").map((t) => ({ id: t.id, titulo: t.titulo, data: t.data, categoria: t.categoria,
+        tipo: t.tipo, valor: paraReais(t.valor_centavos), origemTipo: t.conta_id !== null ? "conta" : "cartao",
+        origemId: t.conta_id !== null ? t.conta_id : t.cartao_id, sincronizada: t.externo_id !== null })),
+      metas: linhas("SELECT * FROM metas ORDER BY id").map((m) => ({ id: m.id, titulo: m.titulo, valorAlvo: paraReais(m.valor_alvo_centavos),
+        valorAtual: paraReais(totais[m.id] || 0), categoria: m.categoria, dataLimite: m.data_limite, prioridade: m.prioridade, aportes: aportes[m.id] || [] })),
+      comprasPlanejadas: linhas("SELECT * FROM compras_planejadas ORDER BY id").map((p) => ({ id: p.id, nome: p.nome, categoria: p.categoria,
+        valorEstimado: paraReais(p.valor_estimado_centavos), dataDesejada: p.data_desejada, prioridade: p.prioridade, comprado: !!p.comprado })),
+      comprasRapidas: linhas("SELECT * FROM compras_rapidas ORDER BY id").map((q) => ({ id: q.id, nome: q.nome, quantidade: q.quantidade,
+        valorReal: paraReais(q.valor_real_centavos), marcado: !!q.marcado })),
+      precisaMigrarLocalStorage: lerConfig("migrado_localstorage") === null,
       sincronizacao: {
         configurada: true,
-        ultima: ultima ? { quando: ultima.data_hora, novas: ultima.novas, avisos: ultima.avisos ? ultima.avisos.split("\n") : [] } : null,
+        ultima: ultima ? { quando: String(ultima.data_hora).slice(0, 19), novas: ultima.novas, avisos: ultima.avisos ? ultima.avisos.split("\n") : [] } : null,
       },
     };
   }
 
-  /* ---------------------------------------------------------------- contas */
+  /* ------------------------------------------------------------------ contas
+     Saldo inicial separado das transações (item 13 / D5). */
   function salvarConta(dados, id = null) {
-    const nome = texto(dados, "nome"), saldo = numero(dados, "saldo");
-    if (id === null) return inserir("contas", { nome, saldo, externo_id: null });
-    existe("contas", id);
-    Object.assign(achar("contas", id), { nome, saldo });
+    const nome = texto(dados, "nome");
+    const saldo = dinheiro(dados, "saldo", { obrigatorio: false });
+    const saldoInicial = dinheiro(dados, "saldoInicial", { obrigatorio: false });
+    if (saldo === null && saldoInicial === null) throw new ErroDeNegocio("O campo 'saldo' é obrigatório.");
+    if (id === null) {
+      const inicial = saldoInicial !== null ? saldoInicial : saldo;
+      return inserir("INSERT INTO contas (nome, saldo_inicial_centavos, saldo_centavos) VALUES (?, ?, ?)", [nome, inicial, inicial]);
+    }
+    const conta = buscar("contas", id);
+    let { saldo_inicial_centavos: ini, saldo_centavos: atual } = conta;
+    if (saldoInicial !== null) { atual += saldoInicial - ini; ini = saldoInicial; }
+    else { ini += saldo - atual; atual = saldo; }
+    executar("UPDATE contas SET nome = ?, saldo_inicial_centavos = ?, saldo_centavos = ? WHERE id = ?", [nome, ini, atual, id]);
     return id;
   }
   function apagarConta(id) {
-    existe("contas", id);
-    if (db.transacoes.some((t) => t.conta_id === id)) throw new ErroDeNegocio("Essa conta tem transações. Apague ou mude as transações antes.", 409);
-    db.aportes_meta.forEach((a) => { if (a.conta_id === id) a.conta_id = null; }); // ON DELETE SET NULL
-    db.contas = db.contas.filter((c) => c.id !== id);
+    buscar("contas", id);
+    if (valor("SELECT id FROM transacoes WHERE conta_id = ? LIMIT 1", [id]) !== null)
+      throw new ErroDeNegocio("Essa conta tem transações. Apague ou mude as transações antes.", 409);
+    executar("DELETE FROM contas WHERE id = ?", [id]); // aportes_meta.conta_id: ON DELETE SET NULL
   }
 
-  /* --------------------------------------------------------------- cartões */
+  /* ----------------------------------------------------------------- cartões */
   function salvarCartao(dados, id = null) {
+    const nome = texto(dados, "nome");
+    const total = dinheiro(dados, "limiteTotal", { minimo: 1 });
+    const usadoInformado = dinheiro(dados, "limiteUsado", { obrigatorio: false, minimo: 0 });
     const fechamento = inteiro(dados, "fechamento", 10);
     const vencimento = inteiro(dados, "vencimento", 20);
     if (!(fechamento >= 1 && fechamento <= 31 && vencimento >= 1 && vencimento <= 31))
       throw new ErroDeNegocio("Os dias de fechamento e vencimento precisam estar entre 1 e 31.");
-    const limite_total = numero(dados, "limiteTotal", { minimo: 0.01 });
-    const limite_usado = numero(dados, "limiteUsado", { obrigatorio: false, minimo: 0 }) || 0;
-    if (limite_usado > limite_total) throw new ErroDeNegocio("O limite utilizado não pode ser maior que o limite total.");
-    const valores = { nome: texto(dados, "nome"), limite_total, limite_usado, fechamento, vencimento };
-    if (id === null) return inserir("cartoes", { ...valores, externo_id: null });
-    existe("cartoes", id);
-    Object.assign(achar("cartoes", id), valores);
+    const usado = usadoInformado || 0;
+    if (usado > total) throw new ErroDeNegocio("O limite utilizado não pode ser maior que o limite total.");
+    if (id === null)
+      return inserir("INSERT INTO cartoes (nome, limite_total_centavos, limite_usado_centavos, fechamento, vencimento) VALUES (?, ?, ?, ?, ?)",
+                     [nome, total, usado, fechamento, vencimento]);
+    buscar("cartoes", id);
+    executar("UPDATE cartoes SET nome = ?, limite_total_centavos = ?, limite_usado_centavos = ?, fechamento = ?, vencimento = ? WHERE id = ?",
+             [nome, total, usado, fechamento, vencimento, id]);
     return id;
   }
   function apagarCartao(id) {
-    existe("cartoes", id);
-    if (db.transacoes.some((t) => t.cartao_id === id)) throw new ErroDeNegocio("Esse cartão tem transações. Apague ou mude as transações antes.", 409);
-    db.cartoes = db.cartoes.filter((c) => c.id !== id);
+    buscar("cartoes", id);
+    if (valor("SELECT id FROM transacoes WHERE cartao_id = ? LIMIT 1", [id]) !== null)
+      throw new ErroDeNegocio("Esse cartão tem transações. Apague ou mude as transações antes.", 409);
+    executar("DELETE FROM cartoes WHERE id = ?", [id]);
   }
 
-  /* ------------------------------------------------------------ categorias */
+  /* -------------------------------------------------------------- categorias */
   function atualizarLimite(chave, dados) {
-    const limite = numero(dados, "limiteMensal", { minimo: 0 });
-    const c = db.categorias.find((x) => x.chave === chave && x.tipo === "expense");
-    if (!c) throw new ErroDeNegocio("Categoria não encontrada.", 404);
-    c.limite_mensal = limite;
+    const limite = dinheiro(dados, "limiteMensal", { minimo: 0 });
+    const c = uma("SELECT tipo FROM categorias WHERE chave = ?", [chave]);
+    if (!c || c.tipo !== "expense") throw new ErroDeNegocio("Categoria não encontrada.", 404);
+    executar("UPDATE categorias SET limite_mensal_centavos = ? WHERE chave = ?", [limite, chave]);
   }
 
-  /* ------------------------------------------------------------ transações */
-  function lerTransacao(dados) {
-    const tipo = dados.tipo;
-    if (tipo !== "income" && tipo !== "expense") throw new ErroDeNegocio("Tipo de transação inválido.");
-    const origemTipo = dados.origemTipo;
-    const origemId = inteiro(dados, "origemId");
-    if ((origemTipo !== "conta" && origemTipo !== "cartao") || origemId === null) throw new ErroDeNegocio("Escolha a conta ou o cartão da transação.");
-    if (tipo === "income" && origemTipo === "cartao") throw new ErroDeNegocio("Receitas entram numa conta, não no cartão de crédito.");
-    const titulo = texto(dados, "titulo");
-    const dataTx = data(dados, "data");
-    const cat = texto(dados, "categoria");
-    const valor = numero(dados, "valor", { minimo: 0.01 });
-    return { titulo, data: dataTx, categoria: cat, tipo, valor,
-             conta_id: origemTipo === "conta" ? origemId : null, cartao_id: origemTipo === "cartao" ? origemId : null };
+  /* -------------------------------------------------------------- transações */
+  function validarTransacao(dados) {
+    return { titulo: texto(dados, "titulo"), data: data(dados, "data"), categoria: texto(dados, "categoria"), tipo: dados.tipo,
+             valor: dinheiro(dados, "valor", { minimo: 1 }), origemTipo: dados.origemTipo, origemId: inteiro(dados, "origemId") };
   }
+  function lerTransacao(d) {
+    if (d.tipo !== "income" && d.tipo !== "expense") throw new ErroDeNegocio("Tipo de transação inválido.");
+    if ((d.origemTipo !== "conta" && d.origemTipo !== "cartao") || d.origemId === null) throw new ErroDeNegocio("Escolha a conta ou o cartão da transação.");
+    if (d.tipo === "income" && d.origemTipo === "cartao") throw new ErroDeNegocio("Receitas entram numa conta, não no cartão de crédito.");
+    if (!(d.origemId > 0 && d.origemId <= ID_MAXIMO)) throw new ErroDeNegocio("A conta ou o cartão escolhido não existe.");
+    return { titulo: d.titulo, data: d.data, categoria: d.categoria, tipo: d.tipo, valor_centavos: d.valor,
+             conta_id: d.origemTipo === "conta" ? d.origemId : null, cartao_id: d.origemTipo === "cartao" ? d.origemId : null };
+  }
+  /* fator = +1 ao lançar, -1 ao desfazer. Transação vinda do banco (externo_id) não mexe em nada. */
   function aplicarNoSaldo(tx, fator) {
     if (tx.externo_id) return;
     if (tx.conta_id !== null) {
-      const c = achar("contas", tx.conta_id);
-      if (!c) throw new ErroDeNegocio("A conta ou o cartão escolhido não existe.");
-      const delta = tx.tipo === "income" ? tx.valor : -tx.valor;
-      c.saldo = round2(c.saldo + delta * fator);
+      if (!uma("SELECT id FROM contas WHERE id = ?", [tx.conta_id])) throw new ErroDeNegocio("A conta ou o cartão escolhido não existe.");
+      const delta = tx.tipo === "income" ? tx.valor_centavos : -tx.valor_centavos;
+      executar("UPDATE contas SET saldo_centavos = saldo_centavos + ? WHERE id = ?", [delta * fator, tx.conta_id]);
       return;
     }
-    const k = achar("cartoes", tx.cartao_id);
+    const k = uma("SELECT limite_total_centavos AS total, limite_usado_centavos AS usado FROM cartoes WHERE id = ?", [tx.cartao_id]);
     if (!k) throw new ErroDeNegocio("A conta ou o cartão escolhido não existe.");
-    k.limite_usado = round2(k.limite_usado + tx.valor * fator);
-    if (fator > 0 && k.limite_usado > k.limite_total + 0.001) {
-      const disponivel = k.limite_total - (k.limite_usado - tx.valor);
+    const usado = k.usado + tx.valor_centavos * fator;
+    executar("UPDATE cartoes SET limite_usado_centavos = ? WHERE id = ?", [usado, tx.cartao_id]);
+    if (fator > 0 && usado > k.total) {
+      const disponivel = k.total - (usado - tx.valor_centavos);
       throw new ErroDeNegocio(`Limite insuficiente no cartão: disponível ${brl(Math.max(0, disponivel))}.`);
     }
   }
-  function criarTransacao(dados) {
-    const tx = lerTransacao(dados);
+  function criarTransacao(d) {
+    const tx = lerTransacao(d);
     categoria(tx.categoria, tx.tipo);
     aplicarNoSaldo(tx, +1);
-    return inserir("transacoes", { ...tx, externo_id: null });
+    return inserir("INSERT INTO transacoes (titulo, data, categoria, tipo, valor_centavos, conta_id, cartao_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                   [tx.titulo, tx.data, tx.categoria, tx.tipo, tx.valor_centavos, tx.conta_id, tx.cartao_id]);
   }
-  function atualizarTransacao(id, dados) {
-    const antiga = achar("transacoes", id);
-    if (!antiga) throw new ErroDeNegocio("Transação não encontrada.", 404);
-    const nova = lerTransacao(dados);
+  function atualizarTransacao(id, d) {
+    const antiga = buscar("transacoes", id, "Transação não encontrada.");
+    const nova = lerTransacao(d);
     categoria(nova.categoria, nova.tipo);
-    nova.externo_id = null;
     if (antiga.externo_id) {
-      if (["data", "tipo", "conta_id", "cartao_id"].some((c) => nova[c] !== antiga[c]) || Math.abs(nova.valor - antiga.valor) > 0.001)
+      if (["data", "tipo", "conta_id", "cartao_id", "valor_centavos"].some((c) => nova[c] !== antiga[c]))
         throw new ErroDeNegocio("Transação que veio do banco só pode mudar título e categoria.");
       nova.externo_id = antiga.externo_id;
     }
-    aplicarNoSaldo({ ...antiga }, -1);
+    aplicarNoSaldo(antiga, -1);
     aplicarNoSaldo(nova, +1);
-    Object.assign(antiga, { titulo: nova.titulo, data: nova.data, categoria: nova.categoria, tipo: nova.tipo,
-                            valor: nova.valor, conta_id: nova.conta_id, cartao_id: nova.cartao_id });
+    executar("UPDATE transacoes SET titulo = ?, data = ?, categoria = ?, tipo = ?, valor_centavos = ?, conta_id = ?, cartao_id = ? WHERE id = ?",
+             [nova.titulo, nova.data, nova.categoria, nova.tipo, nova.valor_centavos, nova.conta_id, nova.cartao_id, id]);
     return id;
   }
   function apagarTransacao(id) {
-    const antiga = achar("transacoes", id);
+    if (!(id > 0 && id <= ID_MAXIMO)) throw new ErroDeNegocio("Transação não encontrada.", 404);
+    const antiga = uma("SELECT * FROM transacoes WHERE id = ?", [id]);
     if (!antiga) throw new ErroDeNegocio("Transação não encontrada.", 404);
-    aplicarNoSaldo({ ...antiga }, -1);
-    if (antiga.externo_id && !db.transacoes_ignoradas.some((i) => i.externo_id === antiga.externo_id))
-      db.transacoes_ignoradas.push({ externo_id: antiga.externo_id });
-    db.transacoes = db.transacoes.filter((t) => t.id !== id);
+    executar("DELETE FROM transacoes WHERE id = ?", [id]);
+    aplicarNoSaldo(antiga, -1);
+    if (antiga.externo_id) executar("INSERT OR IGNORE INTO transacoes_ignoradas (externo_id) VALUES (?)", [antiga.externo_id]);
   }
 
-  /* ----------------------------------------------------------------- metas */
-  function salvarMeta(dados, id = null) {
-    const titulo = texto(dados, "titulo");
-    const valor_alvo = numero(dados, "valorAlvo", { minimo: 0.01 });
-    const cat = categoria(texto(dados, "categoria", false), "expense");
-    const data_limite = data(dados, "dataLimite", false);
-    const prio = prioridade(dados);
+  /* ------------------------------------------------------------------- metas
+     O valor guardado é a soma dos aportes (item 12). */
+  function validarMeta(dados) {
+    return { titulo: texto(dados, "titulo"), valorAlvo: dinheiro(dados, "valorAlvo", { minimo: 1 }), valorAtual: dados.valorAtual,
+             categoria: texto(dados, "categoria", false), dataLimite: data(dados, "dataLimite", false), prioridade: prioridade(dados) };
+  }
+  function salvarMeta(d, id = null) {
+    const cat = categoria(d.categoria, "expense");
     if (id === null) {
-      const inicial = numero(dados, "valorAtual", { obrigatorio: false, minimo: 0 }) || 0;
-      if (inicial > valor_alvo) throw new ErroDeNegocio("O valor já guardado não pode ser maior que o valor alvo.");
-      const novo = inserir("metas", { titulo, valor_alvo, valor_atual: inicial, categoria: cat, data_limite, prioridade: prio });
-      if (inicial > 0) inserir("aportes_meta", { meta_id: novo, conta_id: null, data: hoje(), valor: inicial });
-      return novo;
+      let inicial;
+      try { inicial = dinheiro({ valorAtual: d.valorAtual }, "valorAtual", { obrigatorio: false, minimo: 0 }) || 0; }
+      catch (e) { throw new ErroDeNegocio(e.mensagem); }
+      if (inicial > d.valorAlvo) throw new ErroDeNegocio("O valor já guardado não pode ser maior que o valor alvo.");
+      const nova = inserir("INSERT INTO metas (titulo, valor_alvo_centavos, categoria, data_limite, prioridade) VALUES (?, ?, ?, ?, ?)",
+                           [d.titulo, d.valorAlvo, cat, d.dataLimite, d.prioridade]);
+      if (inicial > 0) // o valor já guardado vira o primeiro aporte, sem conta
+        executar("INSERT INTO aportes_meta (meta_id, conta_id, data, valor_centavos) VALUES (?, NULL, ?, ?)", [nova, hoje(), inicial]);
+      return nova;
     }
-    const meta = achar("metas", id);
-    if (!meta) throw new ErroDeNegocio("Registro não encontrado.", 404);
-    if (valor_alvo < meta.valor_atual) throw new ErroDeNegocio(`O valor alvo não pode ser menor que o já guardado (${brl(meta.valor_atual)}).`);
-    Object.assign(meta, { titulo, valor_alvo, categoria: cat, data_limite, prioridade: prio });
+    buscar("metas", id);
+    const guardado = totalMetas()[id] || 0;
+    if (d.valorAlvo < guardado) throw new ErroDeNegocio(`O valor alvo não pode ser menor que o já guardado (${brl(guardado)}).`);
+    executar("UPDATE metas SET titulo = ?, valor_alvo_centavos = ?, categoria = ?, data_limite = ?, prioridade = ? WHERE id = ?",
+             [d.titulo, d.valorAlvo, cat, d.dataLimite, d.prioridade, id]);
     return id;
   }
-  function apagarMeta(id) {
-    existe("metas", id);
-    const porConta = {};
-    db.aportes_meta.filter((a) => a.meta_id === id && a.conta_id !== null).forEach((a) => { porConta[a.conta_id] = (porConta[a.conta_id] || 0) + a.valor; });
+  /* Devolve às contas o que saiu delas. Com dinheiro guardado, pede confirmação (item 11). */
+  function apagarMeta(id, confirmar) {
+    buscar("metas", id);
+    const guardado = totalMetas()[id] || 0;
+    if (guardado > 0 && !confirmar)
+      throw new ErroDeNegocio(`Essa meta tem ${brl(guardado)} guardados. Confirme para apagar: o que saiu das contas volta para elas.`, 409);
     let devolvido = 0;
-    Object.entries(porConta).forEach(([contaId, total]) => {
-      const c = achar("contas", Number(contaId));
-      if (c) c.saldo = round2(c.saldo + total);
-      devolvido += total;
-    });
-    db.metas = db.metas.filter((m) => m.id !== id);
-    db.aportes_meta = db.aportes_meta.filter((a) => a.meta_id !== id); // ON DELETE CASCADE
-    return round2(devolvido);
+    linhas("SELECT conta_id, SUM(valor_centavos) AS total FROM aportes_meta WHERE meta_id = ? AND conta_id IS NOT NULL GROUP BY conta_id", [id])
+      .forEach(({ conta_id, total }) => {
+        executar("UPDATE contas SET saldo_centavos = saldo_centavos + ? WHERE id = ?", [total, conta_id]);
+        devolvido += total;
+      });
+    executar("DELETE FROM aportes_meta WHERE meta_id = ?", [id]);
+    executar("DELETE FROM metas WHERE id = ?", [id]);
+    return paraReais(devolvido);
   }
+  /* Tira da conta e põe na meta, sem passar do alvo nem do saldo da conta (item 14). */
   function aportarMeta(metaId, dados) {
-    const meta = achar("metas", metaId);
-    if (!meta) throw new ErroDeNegocio("Meta não encontrada.", 404);
-    const valor = numero(dados, "valor", { minimo: 0.01 });
+    const valorAporte = dinheiro(dados, "valor", { minimo: 1 });
     const contaId = inteiro(dados, "contaId");
+    const meta = buscar("metas", metaId, "Meta não encontrada.");
     if (contaId === null) throw new ErroDeNegocio("Escolha a conta de onde sai o aporte.");
-    const conta = achar("contas", contaId);
-    if (!conta) throw new ErroDeNegocio("Conta não encontrada.", 404);
-    const aplicado = round2(Math.min(valor, Math.max(0, meta.valor_alvo - meta.valor_atual)));
+    const conta = buscar("contas", contaId, "Conta não encontrada.");
+    const guardado = totalMetas()[metaId] || 0;
+    const aplicado = Math.min(valorAporte, Math.max(0, meta.valor_alvo_centavos - guardado));
     if (aplicado <= 0) throw new ErroDeNegocio("Essa meta já foi atingida.");
-    if (aplicado > conta.saldo + 0.001) throw new ErroDeNegocio(`Saldo insuficiente na conta: disponível ${brl(Math.max(0, conta.saldo))}.`);
-    conta.saldo = round2(conta.saldo - aplicado);
-    meta.valor_atual = round2(meta.valor_atual + aplicado);
-    inserir("aportes_meta", { meta_id: metaId, conta_id: contaId, data: hoje(), valor: aplicado });
-    return aplicado;
+    if (aplicado > conta.saldo_centavos) throw new ErroDeNegocio(`Saldo insuficiente na conta: disponível ${brl(Math.max(0, conta.saldo_centavos))}.`);
+    executar("UPDATE contas SET saldo_centavos = saldo_centavos - ? WHERE id = ?", [aplicado, contaId]);
+    executar("INSERT INTO aportes_meta (meta_id, conta_id, data, valor_centavos) VALUES (?, ?, ?, ?)", [metaId, contaId, hoje(), aplicado]);
+    return paraReais(aplicado);
   }
 
-  /* ---------------------------------------------------- compras planejadas */
+  /* ------------------------------------------------------ compras planejadas */
   function salvarPlanejada(dados, id = null) {
-    const valores = {
-      nome: texto(dados, "nome"),
-      categoria: categoria(texto(dados, "categoria", false), "expense"),
-      valor_estimado: numero(dados, "valorEstimado", { obrigatorio: false, minimo: 0 }),
-      data_desejada: data(dados, "dataDesejada", false),
-      prioridade: prioridade(dados),
-      comprado: dados.comprado ? 1 : 0,
-    };
-    if (id === null) return inserir("compras_planejadas", valores);
-    existe("compras_planejadas", id);
-    Object.assign(achar("compras_planejadas", id), valores);
+    const nome = texto(dados, "nome");
+    const cat = texto(dados, "categoria", false);
+    const estimado = dinheiro(dados, "valorEstimado", { obrigatorio: false, minimo: 0 });
+    const desejada = data(dados, "dataDesejada", false);
+    const prio = prioridade(dados);
+    const comprado = verdadeiro(dados.comprado);
+    const valores = [nome, categoria(cat, "expense"), estimado, desejada, prio, comprado];
+    if (id === null)
+      return inserir("INSERT INTO compras_planejadas (nome, categoria, valor_estimado_centavos, data_desejada, prioridade, comprado) VALUES (?, ?, ?, ?, ?, ?)", valores);
+    buscar("compras_planejadas", id);
+    executar("UPDATE compras_planejadas SET nome = ?, categoria = ?, valor_estimado_centavos = ?, data_desejada = ?, prioridade = ?, comprado = ? WHERE id = ?",
+             [...valores, id]);
     return id;
   }
-  function alternarPlanejada(id) { existe("compras_planejadas", id); const p = achar("compras_planejadas", id); p.comprado = 1 - p.comprado; }
-  function apagarPlanejada(id) { existe("compras_planejadas", id); db.compras_planejadas = db.compras_planejadas.filter((p) => p.id !== id); }
+  function alternarPlanejada(id) { buscar("compras_planejadas", id); executar("UPDATE compras_planejadas SET comprado = NOT comprado WHERE id = ?", [id]); }
+  function apagarPlanejada(id) { buscar("compras_planejadas", id); executar("DELETE FROM compras_planejadas WHERE id = ?", [id]); }
 
-  /* ---------------------------------------------------------- lista rápida */
+  /* ------------------------------------------------------------ lista rápida */
   function criarRapida(dados) {
+    const nome = texto(dados, "nome");
     const quantidade = inteiro(dados, "quantidade", 1);
     if (quantidade < 1) throw new ErroDeNegocio("A quantidade precisa ser pelo menos 1.");
-    return inserir("compras_rapidas", { nome: texto(dados, "nome"), quantidade, valor_real: null, marcado: 0 });
+    return inserir("INSERT INTO compras_rapidas (nome, quantidade, marcado) VALUES (?, ?, 0)", [nome, quantidade]);
   }
   function atualizarRapida(id, dados) {
-    existe("compras_rapidas", id);
-    const q = achar("compras_rapidas", id);
-    if ("valorReal" in dados) q.valor_real = numero(dados, "valorReal", { obrigatorio: false, minimo: 0 });
-    if ("marcado" in dados) q.marcado = dados.marcado ? 1 : 0;
+    const temValor = "valorReal" in dados, temMarcado = "marcado" in dados;
+    const valorReal = temValor ? dinheiro(dados, "valorReal", { obrigatorio: false, minimo: 0 }) : null;
+    const marcado = temMarcado ? verdadeiro(dados.marcado) : false;
+    buscar("compras_rapidas", id);
+    if (temValor) executar("UPDATE compras_rapidas SET valor_real_centavos = ? WHERE id = ?", [valorReal, id]);
+    if (temMarcado) executar("UPDATE compras_rapidas SET marcado = ? WHERE id = ?", [marcado, id]);
   }
-  function apagarRapida(id) { existe("compras_rapidas", id); db.compras_rapidas = db.compras_rapidas.filter((q) => q.id !== id); }
+  function apagarRapida(id) { buscar("compras_rapidas", id); executar("DELETE FROM compras_rapidas WHERE id = ?", [id]); }
   function finalizarRapidas(dados) {
-    const total = round2(db.compras_rapidas.filter((q) => q.marcado === 1).reduce((s, q) => s + (q.valor_real || 0), 0));
+    const titulo = texto(dados, "titulo", false);
+    const cat = texto(dados, "categoria", false);
+    const origemId = inteiro(dados, "origemId");
+    const total = valor("SELECT COALESCE(SUM(valor_real_centavos), 0) AS t FROM compras_rapidas WHERE marcado = 1");
     if (total <= 0) throw new ErroDeNegocio("Nenhum valor informado.");
-    criarTransacao({ titulo: dados.titulo || "Compras do mercado", data: hoje(), categoria: dados.categoria, tipo: "expense",
-                     valor: total, origemTipo: dados.origemTipo, origemId: dados.origemId });
-    db.compras_rapidas = db.compras_rapidas.filter((q) => q.marcado !== 1);
-    return total;
+    let tx;
+    try {
+      tx = validarTransacao({ titulo: titulo || "Compras do mercado", data: hoje(), categoria: cat, tipo: "expense",
+                              valor: total / 100, origemTipo: dados.origemTipo, origemId });
+    } catch (e) {
+      if (e instanceof ErroDeValidacao) throw new ErroDeNegocio("Dados inválidos."); // como o ValidationError dentro da regra na API
+      throw e;
+    }
+    criarTransacao(tx);
+    executar("DELETE FROM compras_rapidas WHERE marcado = 1");
+    return paraReais(total);
   }
 
-  /* ------------------------------------------- sincronização (banco fictício)
-     Mesmas regras de backend/sincronizacao.py: conta e cartão do banco entram uma
-     vez e depois só têm saldo/limite atualizados; cada transação entra uma vez só;
-     a que você apagar não volta; transferência entre contas suas fica de fora. */
+  /* --------------------------------------------- sincronização (banco fictício)
+     Mesmas regras de backend/sincronizacao.py e api/servicos.py: conta e cartão do banco
+     entram uma vez e depois só têm saldo/limite atualizados; cada transação entra uma vez
+     só; a que você apagar não volta; transferência entre contas suas fica de fora. */
   const POR_NOME = { "salary": "salario", "online courses": "educacao", "internet": "moradia", "video streaming": "lazer",
                      "credit card payment": "pular", "automatic investment": "pular" };
   const POR_PREFIXO = { "01": "outros_r", "04": "pular", "08": "compras", "09": "lazer", "10": "alimentacao", "11": "alimentacao",
@@ -360,7 +449,7 @@ const Demo = (() => {
     return t.tipo === "income" ? "outros_r" : "outros";
   }
   /* O que o "Banco Exemplo" devolveria: um extrato dos últimos 15 dias, sempre igual para o mesmo dia
-     (por isso sincronizar duas vezes no mesmo dia não traz nada de novo). */
+     (por isso sincronizar duas vezes no mesmo dia não traz nada de novo). Valores em reais, como a Pluggy. */
   function coletarBancoExemplo() {
     const modelos = [
       ["Padaria Pão Quente", "11010000", "expense", 18.9, "cartao"], ["Posto Avenida", "19010000", "expense", 150, "conta"],
@@ -369,6 +458,7 @@ const Demo = (() => {
       ["Pix recebido · Ana", "01000000", "income", 120, "conta"], ["Transferência entre suas contas", "04000000", "expense", 500, "conta"],
       ["Restaurante Sabor Caseiro", "11000000", "expense", 86, "cartao"], ["Livraria Página", "08000000", "expense", 59.9, "cartao"],
     ];
+    const round2 = (n) => Number(n.toFixed(2));
     const transacoes = [];
     const base = new Date();
     for (let i = 14; i >= 0; i--) {
@@ -377,9 +467,9 @@ const Demo = (() => {
       const semente = d.getDate() * 7 + d.getMonth() * 3;
       const quantas = semente % 3 === 0 ? 2 : 1;
       for (let k = 0; k < quantas; k++) {
-        const [titulo, catId, tipo, valor, origem] = modelos[(semente + k * 5) % modelos.length];
+        const [titulo, catId, tipo, v, origem] = modelos[(semente + k * 5) % modelos.length];
         transacoes.push({ externoId: "exemplo-" + iso + "-" + k, origem, externoOrigem: origem === "conta" ? "exemplo-conta" : "exemplo-cartao",
-                          titulo, data: iso, tipo, valor: round2(valor * (1 + ((semente + k) % 5) / 20)), categoriaPluggy: null, categoriaPluggyId: catId });
+                          titulo, data: iso, tipo, valor: round2(v * (1 + ((semente + k) % 5) / 20)), categoriaPluggy: null, categoriaPluggyId: catId });
       }
     }
     const usado = round2(transacoes.filter((t) => t.origem === "cartao").reduce((s, t) => s + t.valor, 0) + 412.6);
@@ -392,115 +482,121 @@ const Demo = (() => {
   function gravarSincronizacao(coletado) {
     const contas = {}, cartoes = {};
     coletado.contas.forEach((c) => {
-      const linha = db.contas.find((x) => x.externo_id === c.externoId);
-      if (linha) { linha.saldo = c.saldo; contas[c.externoId] = linha.id; }
-      else contas[c.externoId] = inserir("contas", { nome: c.nome, saldo: c.saldo, externo_id: c.externoId });
+      const saldo = paraCentavos(c.saldo);
+      const id = valor("SELECT id FROM contas WHERE externo_id = ?", [c.externoId]);
+      if (id === null) contas[c.externoId] = inserir("INSERT INTO contas (nome, saldo_inicial_centavos, saldo_centavos, externo_id) VALUES (?, ?, ?, ?)",
+                                                     [c.nome, saldo, saldo, c.externoId]);
+      else { executar("UPDATE contas SET saldo_centavos = ? WHERE id = ?", [saldo, id]); contas[c.externoId] = id; }
     });
     coletado.cartoes.forEach((c) => {
-      const linha = db.cartoes.find((x) => x.externo_id === c.externoId);
-      if (linha) { Object.assign(linha, { limite_total: c.limiteTotal, limite_usado: c.limiteUsado }); cartoes[c.externoId] = linha.id; }
-      else cartoes[c.externoId] = inserir("cartoes", { nome: c.nome, limite_total: c.limiteTotal, limite_usado: c.limiteUsado,
-                                                       fechamento: c.fechamento, vencimento: c.vencimento, externo_id: c.externoId });
+      const total = paraCentavos(c.limiteTotal), usado = paraCentavos(c.limiteUsado);
+      const id = valor("SELECT id FROM cartoes WHERE externo_id = ?", [c.externoId]);
+      if (id === null) cartoes[c.externoId] = inserir(
+        "INSERT INTO cartoes (nome, limite_total_centavos, limite_usado_centavos, fechamento, vencimento, externo_id) VALUES (?, ?, ?, ?, ?, ?)",
+        [c.nome, total, usado, c.fechamento, c.vencimento, c.externoId]);
+      else { executar("UPDATE cartoes SET limite_total_centavos = ?, limite_usado_centavos = ? WHERE id = ?", [total, usado, id]); cartoes[c.externoId] = id; }
     });
     const existentes = {};
-    db.categorias.forEach((c) => { existentes[c.chave] = c.tipo; });
-    const ignoradas = new Set(db.transacoes_ignoradas.map((i) => i.externo_id));
+    linhas("SELECT chave, tipo FROM categorias").forEach((c) => { existentes[c.chave] = c.tipo; });
+    const ignoradas = new Set(linhas("SELECT externo_id FROM transacoes_ignoradas").map((l) => l.externo_id));
+    const jaExistem = new Set(linhas("SELECT externo_id FROM transacoes WHERE externo_id IS NOT NULL").map((l) => l.externo_id));
     let novas = 0;
     coletado.transacoes.forEach((t) => {
-      if (ignoradas.has(t.externoId) || !t.data) return;
+      if (ignoradas.has(t.externoId) || jaExistem.has(t.externoId) || !t.data) return;
       const cat = categoriaLocal(t, existentes);
       if (cat === "pular") return;
-      const conta_id = t.origem === "conta" ? (contas[t.externoOrigem] ?? null) : null;
-      const cartao_id = t.origem === "cartao" ? (cartoes[t.externoOrigem] ?? null) : null;
-      if (conta_id === null && cartao_id === null) return;
-      if (db.transacoes.some((x) => x.externo_id === t.externoId)) return; // INSERT OR IGNORE
-      inserir("transacoes", { titulo: t.titulo, data: t.data, categoria: cat, tipo: t.tipo, valor: t.valor, conta_id, cartao_id, externo_id: t.externoId });
+      const contaId = t.origem === "conta" ? (contas[t.externoOrigem] ?? null) : null;
+      const cartaoId = t.origem === "cartao" ? (cartoes[t.externoOrigem] ?? null) : null;
+      if (contaId === null && cartaoId === null) return;
+      executar("INSERT INTO transacoes (titulo, data, categoria, tipo, valor_centavos, conta_id, cartao_id, externo_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+               [t.titulo, t.data, cat, t.tipo, paraCentavos(t.valor), contaId, cartaoId, t.externoId]);
+      jaExistem.add(t.externoId);
       novas++;
     });
     const avisos = coletado.avisos || [];
-    inserir("sincronizacoes", { data_hora: agora(), novas, avisos: avisos.join("\n") || null });
-    gravarConfig("pluggy_ultima_data", hoje());
+    const quando = agora();
+    executar("INSERT INTO sincronizacoes (data_hora, novas, avisos) VALUES (?, ?, ?)", [quando, novas, avisos.join("\n") || null]);
+    gravarConfig("pluggy_ultima_data", quando.slice(0, 10));
     return { novas, contas: Object.keys(contas).length, cartoes: Object.keys(cartoes).length, avisos };
   }
 
-  /* ------------------------------------------------------------------ rotas
-     As mesmas de backend/rotas.py. */
-  const N = "(\\d{1,15})";
+  /* -------------------------------------------------------------------- rotas
+     As mesmas de api/main.py. `corpo: true` = a rota exige um objeto JSON no corpo. */
+  const ID = "([^/]+)";
   const ROTAS = [
-    ["GET", "/estado", () => estado()],
-    ["POST", "/contas", (c) => ({ id: salvarConta(c) })],
-    ["PUT", `/contas/${N}`, (c, i) => ({ id: salvarConta(c, Number(i)) })],
-    ["DELETE", `/contas/${N}`, (c, i) => apagarConta(Number(i))],
-    ["POST", "/cartoes", (c) => ({ id: salvarCartao(c) })],
-    ["PUT", `/cartoes/${N}`, (c, i) => ({ id: salvarCartao(c, Number(i)) })],
-    ["DELETE", `/cartoes/${N}`, (c, i) => apagarCartao(Number(i))],
-    ["PUT", "/categorias/([a-z0-9_]+)", (c, chave) => atualizarLimite(chave, c)],
-    ["POST", "/transacoes", (c) => ({ id: criarTransacao(c) })],
-    ["PUT", `/transacoes/${N}`, (c, i) => ({ id: atualizarTransacao(Number(i), c) })],
-    ["DELETE", `/transacoes/${N}`, (c, i) => apagarTransacao(Number(i))],
-    ["POST", "/metas", (c) => ({ id: salvarMeta(c) })],
-    ["PUT", `/metas/${N}`, (c, i) => ({ id: salvarMeta(c, Number(i)) })],
-    ["DELETE", `/metas/${N}`, (c, i) => ({ devolvido: apagarMeta(Number(i)) })],
-    ["POST", `/metas/${N}/aportes`, (c, i) => ({ aplicado: aportarMeta(Number(i), c) })],
-    ["POST", "/compras-planejadas", (c) => ({ id: salvarPlanejada(c) })],
-    ["PUT", `/compras-planejadas/${N}`, (c, i) => ({ id: salvarPlanejada(c, Number(i)) })],
-    ["DELETE", `/compras-planejadas/${N}`, (c, i) => apagarPlanejada(Number(i))],
-    ["POST", `/compras-planejadas/${N}/alternar`, (c, i) => alternarPlanejada(Number(i))],
-    ["POST", "/compras-rapidas", (c) => ({ id: criarRapida(c) })],
-    ["PUT", `/compras-rapidas/${N}`, (c, i) => atualizarRapida(Number(i), c)],
-    ["DELETE", `/compras-rapidas/${N}`, (c, i) => apagarRapida(Number(i))],
-    ["POST", "/compras-rapidas/finalizar", (c) => ({ total: finalizarRapidas(c) })],
-    ["POST", "/migracao/nada", () => { if (config("migrado_localstorage") === null) gravarConfig("migrado_localstorage", "nada"); }],
-    ["POST", "/sincronizar", () => gravarSincronizacao(coletarBancoExemplo())],
-  ].map(([m, p, f]) => [m, new RegExp("^" + p + "/?$"), f]);
+    ["GET", "/estado", {}, () => estado()],
+    ["POST", "/contas", { corpo: true }, (c) => ({ id: salvarConta(c) })],
+    ["PUT", `/contas/${ID}`, { corpo: true }, (c, id) => ({ id: salvarConta(c, id) })],
+    ["DELETE", `/contas/${ID}`, {}, (c, id) => apagarConta(id)],
+    ["POST", "/cartoes", { corpo: true }, (c) => ({ id: salvarCartao(c) })],
+    ["PUT", `/cartoes/${ID}`, { corpo: true }, (c, id) => ({ id: salvarCartao(c, id) })],
+    ["DELETE", `/cartoes/${ID}`, {}, (c, id) => apagarCartao(id)],
+    ["PUT", "/categorias/([^/]+)", { corpo: true, chave: true }, (c, chave) => atualizarLimite(chave, c)],
+    ["POST", "/transacoes", { corpo: true }, (c) => ({ id: criarTransacao(validarTransacao(c)) })],
+    ["PUT", `/transacoes/${ID}`, { corpo: true }, (c, id) => { const d = validarTransacao(c); return { id: atualizarTransacao(id, d) }; }],
+    ["DELETE", `/transacoes/${ID}`, {}, (c, id) => apagarTransacao(id)],
+    ["POST", "/metas", { corpo: true }, (c) => ({ id: salvarMeta(validarMeta(c)) })],
+    ["PUT", `/metas/${ID}`, { corpo: true }, (c, id) => { const d = validarMeta(c); return { id: salvarMeta(d, id) }; }],
+    ["DELETE", `/metas/${ID}`, { corpo: "opcional" }, (c, id, q) =>
+      ({ devolvido: apagarMeta(id, verdadeiro((c || {}).confirmar) || ["1", "true"].includes(q.get("confirmar"))) })],
+    ["POST", `/metas/${ID}/aportes`, { corpo: true }, (c, id) => ({ aplicado: aportarMeta(id, c) })],
+    ["POST", "/compras-planejadas", { corpo: true }, (c) => ({ id: salvarPlanejada(c) })],
+    ["PUT", `/compras-planejadas/${ID}`, { corpo: true }, (c, id) => ({ id: salvarPlanejada(c, id) })],
+    ["DELETE", `/compras-planejadas/${ID}`, {}, (c, id) => apagarPlanejada(id)],
+    ["POST", `/compras-planejadas/${ID}/alternar`, {}, (c, id) => alternarPlanejada(id)],
+    ["POST", "/compras-rapidas", { corpo: true }, (c) => ({ id: criarRapida(c) })],
+    ["POST", "/compras-rapidas/finalizar", { corpo: true }, (c) => ({ total: finalizarRapidas(c) })],
+    ["PUT", `/compras-rapidas/${ID}`, { corpo: true }, (c, id) => atualizarRapida(id, c)],
+    ["DELETE", `/compras-rapidas/${ID}`, {}, (c, id) => apagarRapida(id)],
+    ["POST", "/migracao/nada", {}, () => { if (lerConfig("migrado_localstorage") === null) gravarConfig("migrado_localstorage", "nada"); }],
+    ["POST", "/sincronizar", { corpo: "opcional" }, () => gravarSincronizacao(coletarBancoExemplo())],
+  ].map(([m, p, opcoes, f]) => ({ metodo: m, padrao: new RegExp("^" + p + "/?$"), opcoes, f }));
 
-  /* Atende um pedido como o servidor faria: tudo ou nada (se der erro, as tabelas voltam como estavam).
-     Devolve { status, corpo }. */
-  function atender(metodo, caminho, corpo) {
-    if (!db) carregar();
-    const rota = ROTAS.find(([m, p]) => m === metodo && p.test(caminho));
-    if (!rota) return { status: 404, corpo: { erro: "Rota não encontrada." } };
-    let dados = {};
-    if (corpo !== undefined) {
-      dados = JSON.parse(JSON.stringify(corpo)); // o mesmo que viajaria pela rede
-      if (dados === null || typeof dados !== "object" || Array.isArray(dados))
-        return { status: 400, corpo: { erro: "O corpo do pedido precisa ser um objeto JSON." } };
+  const MENSAGEM_CORPO = "O corpo do pedido precisa ser um objeto JSON.";
+  function erroDoBanco(e) {
+    const m = String((e && e.message) || "");
+    return /constraint failed/i.test(m) ? { status: 409, corpo: { erro: "O banco recusou a operação porque os dados não batem com os registros existentes." } } : null;
+  }
+
+  /* Atende um pedido como a API faria, numa transação: se der erro, nada fica gravado.
+     Devolve { status, corpo }. Só funciona depois de iniciar(). */
+  function atender(metodo, caminhoCompleto, corpo) {
+    if (!db) throw new Error("Demo.iniciar() ainda não terminou.");
+    const [caminho, busca = ""] = caminhoCompleto.split("?");
+    const doCaminho = ROTAS.filter((r) => r.padrao.test(caminho));
+    if (!doCaminho.length) return { status: 404, corpo: { erro: "Rota não encontrada." } };
+    const rota = doCaminho.find((r) => r.metodo === metodo);
+    if (!rota) return { status: 405, corpo: { erro: "Método não permitido." } };
+    let dados = corpo === undefined ? undefined : JSON.parse(JSON.stringify(corpo)); // o mesmo que viajaria pela rede
+    const grupos = rota.padrao.exec(caminho).slice(1).map((g) => decodeURIComponent(g));
+    let args;
+    if (rota.opcoes.chave) args = grupos;
+    else {
+      if (grupos.length && !/^[+-]?\d+$/.test(grupos[0])) return { status: 400, corpo: { erro: "Dados inválidos." } }; // id não numérico
+      args = grupos.map(Number);
     }
-    const copia = JSON.stringify(db);
+    if (rota.opcoes.corpo === true && !ehObjeto(dados)) return { status: 400, corpo: { erro: MENSAGEM_CORPO } };
+    if (rota.opcoes.corpo === "opcional" && !vazio(dados) && !ehObjeto(dados)) return { status: 400, corpo: { erro: MENSAGEM_CORPO } };
+    const escrita = metodo !== "GET";
+    if (escrita) db.run("BEGIN");
     try {
-      const grupos = rota[1].exec(caminho).slice(1);
-      const resultado = rota[2](dados, ...grupos);
-      if (metodo !== "GET") salvar();
+      const resultado = rota.f(dados === undefined || dados === null ? (rota.opcoes.corpo === "opcional" ? null : {}) : dados,
+                               ...args, new URLSearchParams(busca));
+      if (escrita) { db.run("COMMIT"); salvar(); }
       return { status: 200, corpo: JSON.parse(JSON.stringify(resultado === undefined || resultado === null ? { ok: true } : resultado)) };
     } catch (e) {
-      db = JSON.parse(copia); // ROLLBACK
+      if (escrita) db.run("ROLLBACK");
       if (e instanceof ErroDeNegocio) return { status: e.status, corpo: { erro: e.mensagem } };
+      const doBanco = erroDoBanco(e);
+      if (doBanco) return doBanco;
       if (typeof console !== "undefined") console.error("Erro na demonstração:", e);
       return { status: 400, corpo: { erro: "Dados inválidos." } };
     }
   }
 
-  /* --------------------------------------------------- guardar e restaurar */
-  function salvar() {
-    try { if (typeof localStorage !== "undefined") localStorage.setItem(DEMO_CHAVE, JSON.stringify(db)); } catch (e) { /* aba anônima cheia: segue só na memória */ }
-  }
-  function carregar() {
-    let salvo = null;
-    try { salvo = typeof localStorage !== "undefined" ? JSON.parse(localStorage.getItem(DEMO_CHAVE) || "null") : null; } catch (e) { salvo = null; }
-    if (salvo && TABELAS.every((t) => Array.isArray(salvo[t])) && salvo.seq) db = salvo;
-    else { db = dadosDeExemplo(); salvar(); }
-  }
-  function restaurar() { db = dadosDeExemplo(); salvar(); }
-  /* Só para os testes: começa de tabelas dadas (as mesmas do SQLite). */
-  function usarTabelas(tabelas) {
-    db = { seq: {} };
-    TABELAS.forEach((t) => { db[t] = (tabelas[t] || []).map((l) => ({ ...l })); });
-    TABELAS.forEach((t) => { db.seq[t] = Math.max(0, ...(tabelas.seq && tabelas.seq[t] !== undefined ? [tabelas.seq[t]] : []), ...db[t].map((l) => l.id || 0)); });
-  }
-
   /* --------------------------------------------------------- dados fictícios
      Vêm de js/data/demo-dados.js (DEMO_SEED), gerado por scripts/gerar_demo.py com o
-     mesmo seed dos testes: 2 anos de movimento coerente. As datas andam em meses
+     seed dos testes: 2 anos de movimento coerente, em centavos. As datas andam em meses
      inteiros para que o último mês dos dados seja sempre o mês em que a demo é aberta;
      o que cairia depois de hoje sai, e o efeito dele nos saldos é desfeito. */
   function deslocarMeses(iso, meses) {
@@ -513,7 +609,7 @@ const Demo = (() => {
   }
   function dadosDeExemplo(seed = typeof DEMO_SEED !== "undefined" ? DEMO_SEED : null, base = new Date()) {
     if (!seed) throw new Error("Dados da demonstração (js/data/demo-dados.js) não carregados.");
-    const t = { seq: {} };
+    const t = { seq: { ...(seed.seq || {}) } };
     TABELAS.forEach((n) => { t[n] = (seed.tabelas[n] || []).map((l) => ({ ...l })); });
     const [anoSeed, mesSeed] = seed.hoje.split("-").map(Number);
     const meses = (base.getFullYear() * 12 + base.getMonth()) - (anoSeed * 12 + mesSeed - 1);
@@ -525,27 +621,125 @@ const Demo = (() => {
     const porId = (tabela, id) => t[tabela].find((l) => l.id === id);
     t.transacoes = t.transacoes.filter((x) => {
       if (x.data <= hojeIso) return true;
-      if (x.conta_id !== null) { const c = porId("contas", x.conta_id); c.saldo = round2(c.saldo - (x.tipo === "income" ? x.valor : -x.valor)); }
-      else { const c = porId("cartoes", x.cartao_id); c.limite_usado = round2(Math.max(0, c.limite_usado - x.valor)); }
+      if (x.externo_id) return false; // vinda do banco: não mexeu em saldo
+      if (x.conta_id !== null) porId("contas", x.conta_id).saldo_centavos -= x.tipo === "income" ? x.valor_centavos : -x.valor_centavos;
+      else { const c = porId("cartoes", x.cartao_id); c.limite_usado_centavos = Math.max(0, c.limite_usado_centavos - x.valor_centavos); }
       return false;
     });
     t.aportes_meta = t.aportes_meta.filter((x) => {
       if (x.data <= hojeIso) return true;
-      if (x.conta_id !== null) { const c = porId("contas", x.conta_id); c.saldo = round2(c.saldo + x.valor); }
-      const m = porId("metas", x.meta_id); m.valor_atual = round2(m.valor_atual - x.valor);
+      if (x.conta_id !== null) porId("contas", x.conta_id).saldo_centavos += x.valor_centavos;
       return false;
     });
-    t.configuracao = [{ chave: "migrado_localstorage", valor: "demo" }, { chave: "versao_esquema", valor: "2" }];
-    TABELAS.forEach((n) => { t.seq[n] = Math.max(0, ...t[n].map((l) => l.id || 0)); });
     return t;
   }
 
-  return { atender, restaurar, usarTabelas, tabelas: () => db, dadosDeExemplo, coletarBancoExemplo };
+  /* --------------------------------------------------- criar, guardar, restaurar */
+  function abrirVazio() {
+    if (db) db.close();
+    db = new SQL.Database();
+    db.run("PRAGMA foreign_keys = ON");
+  }
+  /* Cria o banco com o esquema da API v2 e as linhas dadas (formato das tabelas do SQLite). */
+  function criarBanco(tabelas, esquema = DEMO_SEED.esquema) {
+    abrirVazio();
+    db.run("BEGIN");
+    esquema.forEach((sql) => db.run(sql));
+    TABELAS.forEach((nome) => {
+      (tabelas[nome] || []).forEach((linha) => {
+        const colunas = Object.keys(linha);
+        executar(`INSERT INTO ${nome} (${colunas.join(", ")}) VALUES (${colunas.map(() => "?").join(", ")})`, colunas.map((c) => linha[c]));
+      });
+    });
+    Object.entries(tabelas.seq || {}).forEach(([nome, seq]) => {
+      if (valor("SELECT COUNT(*) FROM sqlite_sequence WHERE name = ?", [nome])) executar("UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = ?", [seq, nome]);
+      else executar("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", [nome, seq]);
+    });
+    db.run("COMMIT");
+  }
+  function paraBase64(bytes) {
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  function deBase64(texto) {
+    const s = atob(texto), bytes = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+    return bytes;
+  }
+  const temLocalStorage = () => { try { return typeof localStorage !== "undefined" && localStorage !== null; } catch (e) { return false; } };
+  function salvar() {
+    if (!temLocalStorage()) return;
+    try {
+      const bytes = db.export();
+      db.run("PRAGMA foreign_keys = ON"); // export() reabre o banco e as PRAGMAs voltam ao padrão
+      localStorage.setItem(DEMO_CHAVE, paraBase64(bytes));
+    } catch (e) { /* aba anônima ou cota cheia: segue só na memória */ }
+  }
+  function carregarSalvo() {
+    if (!temLocalStorage()) return false;
+    try {
+      DEMO_CHAVES_ANTIGAS.forEach((k) => localStorage.removeItem(k)); // formatos antigos da demo (antes do SQLite)
+      const salvo = localStorage.getItem(DEMO_CHAVE);
+      if (!salvo) return false;
+      if (db) db.close();
+      db = new SQL.Database(deBase64(salvo));
+      db.run("PRAGMA foreign_keys = ON");
+      const ok = TABELAS.every((t) => valor("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", [t]));
+      if (!ok) { db.close(); db = null; }
+      return ok;
+    } catch (e) { db = null; return false; }
+  }
+  function restaurar() { criarBanco(dadosDeExemplo()); salvar(); }
+
+  async function carregarBiblioteca() {
+    if (SQL) return SQL;
+    if (typeof initSqlJs !== "function") {
+      if (typeof document === "undefined") throw new Error("sql.js não encontrado.");
+      await new Promise((ok, falha) => {
+        const s = document.createElement("script");
+        s.src = SQLJS_URL + "sql-wasm.js";
+        s.onload = ok;
+        s.onerror = () => falha(new Error("falha ao baixar o sql.js"));
+        document.head.appendChild(s);
+      });
+    }
+    const opcoes = typeof document !== "undefined" ? { locateFile: (arquivo) => SQLJS_URL + arquivo } : {};
+    SQL = await initSqlJs(opcoes);
+    return SQL;
+  }
+  /* Carrega o sql.js e abre o banco salvo neste navegador (ou cria um com os dados de exemplo).
+     { vazio: true } só carrega a biblioteca (os testes chamam usarTabelas depois). */
+  function iniciar({ vazio = false } = {}) {
+    if (!iniciando) {
+      iniciando = (async () => {
+        await carregarBiblioteca();
+        if (!vazio && !carregarSalvo()) restaurar();
+      })();
+      iniciando.catch(() => { iniciando = null; }); // deixa tentar de novo (ex.: estava sem internet)
+    }
+    return iniciando;
+  }
+  /* Só para os testes: começa de tabelas dadas (as linhas do SQLite da API, com seq). */
+  function usarTabelas(tabelas, esquema) { criarBanco(tabelas, esquema); }
+  /* Só para os testes e para depurar: todas as linhas de todas as tabelas. */
+  function tabelas() {
+    const saida = {};
+    TABELAS.forEach((n) => { saida[n] = linhas(`SELECT * FROM ${n} ORDER BY rowid`); });
+    return saida;
+  }
+
+  return { iniciar, atender, restaurar, usarTabelas, tabelas, dadosDeExemplo, coletarBancoExemplo };
 })();
 
 /* Usado por apiRequest (js/data/api.js) no modo demonstração. Responde com um
    pequeno atraso, como um servidor de verdade, para as animações de "Salvando…". */
-function demoRequisicao(metodo, caminho, corpo) {
+async function demoRequisicao(metodo, caminho, corpo) {
+  try {
+    await Demo.iniciar();
+  } catch (e) {
+    throw new Error("Não foi possível abrir o banco da demonstração (sql.js). Confira a internet e recarregue a página.");
+  }
   return new Promise((resolve, reject) => {
     setTimeout(() => {
       const { status, corpo: resposta } = Demo.atender(metodo, caminho, corpo);

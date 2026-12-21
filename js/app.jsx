@@ -120,9 +120,9 @@ function App() {
   if (erroConexao) return (
     <div className="min-h-screen flex items-center justify-center px-6">
       <div className="max-w-md text-center space-y-3">
-        <div className="text-lg font-semibold">Não foi possível falar com o servidor</div>
+        <div className="text-lg font-semibold">{MODO_DEMO ? "Não foi possível abrir a demonstração" : "Não foi possível falar com o servidor"}</div>
         <div className="text-sm text-[#F1E9D8]/60">{erroConexao}</div>
-        <div className="text-sm text-[#F1E9D8]/60">Na pasta do projeto, rode <code>py servidor.py</code> e abra http://localhost:8080.</div>
+        {!MODO_DEMO && <div className="text-sm text-[#F1E9D8]/60">Na pasta do projeto, rode <code>py servidor.py</code> e abra http://localhost:8080.</div>}
       </div>
     </div>
   );
