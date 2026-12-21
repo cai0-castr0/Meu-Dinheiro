@@ -1,10 +1,11 @@
 // Teste no navegador (Chrome sem janela, via Playwright): abre o painel de verdade,
 // clica pelas 8 telas e faz as ações principais, no modo pessoal (servidor Python)
-// e no modo demonstração (como no GitHub Pages: só arquivos, sem servidor).
+// e no modo demonstração (como no GitHub Pages: só arquivos, sem servidor, com o
+// banco SQLite rodando no navegador pelo sql.js).
 //
 // Uso:  npm i playwright-core   e depois   node tests/e2e-navegador.mjs
 // Variáveis: CHROME=caminho do Chrome; LIBS=pasta node_modules com react, react-dom e
-// @babel/standalone (sem internet, o teste serve essas bibliotecas localmente).
+// @babel/standalone e sql.js (sem internet, o teste serve essas bibliotecas localmente).
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -49,6 +50,11 @@ async function prepararPagina(contexto) {
   const erros = [];
   pagina.on("pageerror", (e) => erros.push(String(e)));
   pagina.on("console", (m) => { if (m.type() === "error" && !/favicon|ERR_|Failed to load resource/.test(m.text())) erros.push(m.text()); });
+  await pagina.route(/cdn\.jsdelivr\.net\/npm\/sql\.js@[^/]+\/dist\//, (rota) => { // SQLite da demo (sql.js)
+    const arquivo = rota.request().url().split("/dist/")[1];
+    return rota.fulfill({ contentType: arquivo.endsWith(".wasm") ? "application/wasm" : "text/javascript",
+                          body: readFileSync(path.join(LIBS, "sql.js/dist", arquivo)) });
+  });
   await pagina.route(/cdnjs\.cloudflare\.com|cdn\.tailwindcss\.com|fonts\.(googleapis|gstatic)\.com/, (rota) => {
     const nome = Object.keys(CDN).find((n) => rota.request().url().endsWith(n));
     if (nome) return rota.fulfill({ contentType: "text/javascript", body: readFileSync(path.join(LIBS, CDN[nome])) });
@@ -190,7 +196,7 @@ await passo("Demo: nenhum pedido sai para /api nem para outro site além das bib
   await pagina.goto(URL_DEMO);
   await pagina.getByText("Demonstração com dados fictícios").waitFor({ timeout: 15000 });
   await novaTransacao(pagina, "Rede", "1,00");
-  const estranhos = pedidos.filter((u) => u.includes("/api/") || !/caio-demo\.github\.io|cdnjs\.cloudflare\.com|cdn\.tailwindcss\.com|fonts\.(googleapis|gstatic)\.com|^data:/.test(u));
+  const estranhos = pedidos.filter((u) => u.includes("/api/") || !/caio-demo\.github\.io|cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net\/npm\/sql\.js@|cdn\.tailwindcss\.com|fonts\.(googleapis|gstatic)\.com|^data:/.test(u));
   esperar(estranhos.length === 0, "pedidos inesperados: " + estranhos.join(", "));
   await ctx.close();
 });
@@ -220,6 +226,38 @@ await passo("Demo: dados do seed com 2 anos, o último mês é o mês atual", as
   esperar(datas[datas.length - 1].slice(0, 7) === hoje.slice(0, 7) || Number(hoje.slice(8)) <= 3, "o mês atual ficou sem transações");
   esperar(datas[0] < hoje.slice(0, 4) - 1 + hoje.slice(4), "menos de 2 anos de dados: " + datas[0]);
   for (const m of estado.metas) esperar(Math.abs(m.valorAtual - m.aportes.reduce((s, a) => s + a.valor, 0)) < 0.01, "meta incoerente: " + m.titulo);
+  await ctx.close();
+});
+await passo("Demo: o banco é um SQLite de verdade no navegador (esquema da API v2) e substitui o formato antigo", async () => {
+  const ctx = await navegador.newContext();
+  const { pagina, erros } = await prepararPagina(ctx);
+  await pagina.addInitScript(() => { if (!sessionStorage.getItem("ja")) { sessionStorage.setItem("ja", "1");
+    localStorage.setItem("meuDinheiroDemo_v2", JSON.stringify({ contas: [] })); } }); // demo salva no formato de antes
+  await pagina.goto(URL_DEMO);
+  await pagina.getByText("Demonstração com dados fictícios").waitFor({ timeout: 15000 });
+  await novaTransacao(pagina, "Gravada no SQLite", "12,34");
+  const info = await pagina.evaluate(() => ({
+    antigo: localStorage.getItem("meuDinheiroDemo_v2"),
+    cabecalho: atob((localStorage.getItem("meuDinheiroDemo_v3") || "").slice(0, 20)).slice(0, 15),
+    colunas: Object.keys(Demo.tabelas().transacoes[0]),
+  }));
+  esperar(info.antigo === null, "a chave antiga da demo continuou no localStorage");
+  esperar(info.cabecalho === "SQLite format 3", "o que ficou salvo não é um arquivo SQLite: " + info.cabecalho);
+  esperar(info.colunas.includes("valor_centavos"), "tabela sem as colunas da v2: " + info.colunas.join(","));
+  await pagina.reload();
+  await pagina.getByText("Demonstração com dados fictícios").waitFor({ timeout: 15000 });
+  await pagina.locator("nav button", { hasText: "Transações" }).click();
+  await pagina.getByText("Gravada no SQLite").first().waitFor({ timeout: 5000 });
+  esperar(erros.length === 0, "erros no console: " + erros.join(" | "));
+  await ctx.close();
+});
+await passo("Demo: sem acesso ao sql.js mostra um aviso claro (e não o do servidor local)", async () => {
+  const ctx = await navegador.newContext();
+  const { pagina } = await prepararPagina(ctx);
+  await pagina.route(/cdn\.jsdelivr\.net/, (rota) => rota.abort());
+  await pagina.goto(URL_DEMO);
+  await pagina.getByText("Não foi possível abrir a demonstração").waitFor({ timeout: 15000 });
+  esperar(!(await pagina.getByText("py servidor.py").count()), "mandou o visitante rodar o servidor");
   await ctx.close();
 });
 await passo("Transações: filtro por intervalo de datas", async () => {

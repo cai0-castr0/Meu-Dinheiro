@@ -29,28 +29,62 @@ for (const base of process.argv.slice(3)) {
 console.log(JSON.stringify(saida));
 """
 
+# abre o banco da demo de verdade (sql.js) e devolve o /estado e as tabelas
+ABRIR = r"""
+const fs = require("fs"), vm = require("vm");
+const ctx = { console, setTimeout, URLSearchParams, initSqlJs: require("sql.js") };
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8") + fs.readFileSync(process.argv[2], "utf8") + ";globalThis.__D = Demo;", ctx);
+ctx.__D.iniciar().then(() => {
+  const estado = ctx.__D.atender("GET", "/estado").corpo;
+  const apagar = ctx.__D.atender("DELETE", "/metas/" + estado.metas[0].id).corpo;
+  console.log(JSON.stringify({ estado, tabelas: ctx.__D.tabelas(), apagarSemConfirmar: apagar }));
+});
+"""
+
+
+def _node(script, *args):
+    r = subprocess.run(["node", "-e", script, str(RAIZ / "js/data/demo-dados.js"), str(RAIZ / "js/data/demo.js"), *args],
+                       capture_output=True, text=True, timeout=60, cwd=RAIZ)
+    if r.returncode != 0 and "Cannot find module 'sql.js'" in r.stderr:
+        pytest.skip("precisa do pacote sql.js (npm install sql.js ou NODE_PATH)")
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def _efeito(t, conta_id):
+    efeito = sum((x["valor_centavos"] if x["tipo"] == "income" else -x["valor_centavos"])
+                 for x in t["transacoes"] if x["conta_id"] == conta_id and not x["externo_id"])
+    return efeito - sum(a["valor_centavos"] for a in t["aportes_meta"] if a["conta_id"] == conta_id)
+
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="precisa de Node (roda no CI)")
 def test_datas_deslocadas_continuam_coerentes():
     bases = ["2026-12-21", "2026-12-02", "2027-03-31", "2028-02-29", "2031-07-15"]
-    r = subprocess.run(["node", "-e", DESLOCAR, str(RAIZ / "js/data/demo-dados.js"), str(RAIZ / "js/data/demo.js"), *bases],
-                       capture_output=True, text=True, check=True, timeout=60)
-    todos = json.loads(r.stdout)
-    original = todos["2026-12-21"]
+    todos = _node(DESLOCAR, *bases)
     for base, t in todos.items():
         datas = [x["data"] for x in t["transacoes"]]
         assert max(datas) <= base and max(datas)[:7] == base[:7]
         assert min(datas) >= f"{int(base[:4]) - 2}-{base[5:7]}"  # dois anos para trás
+        assert all(a["data"] <= base for a in t["aportes_meta"])
         for m in t["metas"]:
-            soma = sum(a["valor"] for a in t["aportes_meta"] if a["meta_id"] == m["id"])
-            assert m["valor_atual"] == pytest.approx(soma, abs=0.01)
+            assert sum(a["valor_centavos"] for a in t["aportes_meta"] if a["meta_id"] == m["id"]) <= m["valor_alvo_centavos"]
         for c in t["cartoes"]:
-            assert 0 <= c["limite_usado"] <= c["limite_total"]
-        # o que saiu por cair no futuro foi desfeito no saldo: saldo final - efeito das transações é o mesmo
+            assert 0 <= c["limite_usado_centavos"] <= c["limite_total_centavos"]
+        # o que saiu por cair no futuro foi desfeito no saldo: saldo = inicial + efeito do que ficou
         for conta in t["contas"]:
-            efeito = sum((x["valor"] if x["tipo"] == "income" else -x["valor"]) for x in t["transacoes"] if x["conta_id"] == conta["id"])
-            efeito -= sum(a["valor"] for a in t["aportes_meta"] if a["conta_id"] == conta["id"])
-            orig = next(c for c in original["contas"] if c["id"] == conta["id"])
-            efeito_orig = sum((x["valor"] if x["tipo"] == "income" else -x["valor"]) for x in original["transacoes"] if x["conta_id"] == conta["id"])
-            efeito_orig -= sum(a["valor"] for a in original["aportes_meta"] if a["conta_id"] == conta["id"])
-            assert conta["saldo"] - efeito == pytest.approx(orig["saldo"] - efeito_orig, abs=0.01)
+            assert conta["saldo_centavos"] == conta["saldo_inicial_centavos"] + _efeito(t, conta["id"]), (base, conta["nome"])
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="precisa de Node (roda no CI)")
+def test_banco_da_demo_abre_no_sqlite_com_o_esquema_da_api():
+    r = _node(ABRIR)
+    estado, t = r["estado"], r["tabelas"]
+    assert len(estado["transacoes"]) == len(t["transacoes"]) > 400
+    assert estado["precisaMigrarLocalStorage"] is False
+    for conta in t["contas"]:
+        assert conta["saldo_centavos"] == conta["saldo_inicial_centavos"] + _efeito(t, conta["id"])
+    for m in estado["metas"]:
+        assert m["valorAtual"] == pytest.approx(sum(a["valor"] for a in m["aportes"]))
+    # regra da v2 dentro do navegador: meta com dinheiro guardado pede confirmação
+    assert "Confirme para apagar" in r["apagarSemConfirmar"]["erro"]

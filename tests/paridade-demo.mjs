@@ -1,10 +1,14 @@
-// Teste de paridade: o modo demonstração (js/data/demo.js) precisa se comportar
-// exatamente como o servidor Python (backend/). Este script faz milhares de
+// Teste de paridade: o modo demonstração (js/data/demo.js, SQLite no navegador)
+// precisa se comportar exatamente como a API v2 (api/). Este script faz milhares de
 // pedidos aleatórios (válidos e inválidos) nos dois, a partir do mesmo banco, e
-// confere depois de cada um se a resposta e o estado completo são iguais.
+// confere depois de cada um se a resposta e o estado completo são iguais. Também
+// confere que o esquema SQL da demo é o mesmo que o Alembic cria para a API.
 //
-// Uso (precisa de Node 18+ e Python 3):  node tests/paridade-demo.mjs [pedidos] [semente]
+// Uso (precisa de Node 18+, do pacote sql.js e do Python com requirements-dev.txt):
+//   npm install sql.js@1.17.0     (ou NODE_PATH apontando para um node_modules que tenha)
+//   node tests/paridade-demo.mjs [pedidos] [semente] [--seed]   (--seed: começa dos dados da demo)
 import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import vm from "node:vm";
@@ -17,12 +21,15 @@ let semente = Number(process.argv[3] || 20261221);
 const PYTHON = process.env.PYTHON || (process.platform === "win32" ? "py" : "python3");
 
 // ---------- demo.js carregado fora do navegador
-const ctx = vm.createContext({ console, setTimeout, URLSearchParams });
-vm.runInContext(readFileSync(path.join(AQUI, "../js/data/demo.js"), "utf8") + "\n;globalThis.__Demo = Demo;", ctx);
+const require = createRequire(import.meta.url);
+const ctx = vm.createContext({ console, setTimeout, URLSearchParams, initSqlJs: require("sql.js") });
+vm.runInContext(readFileSync(path.join(AQUI, "../js/data/demo-dados.js"), "utf8") + "\n" +
+                readFileSync(path.join(AQUI, "../js/data/demo.js"), "utf8") + "\n;globalThis.__Demo = Demo; globalThis.__Seed = DEMO_SEED;", ctx);
 const Demo = ctx.__Demo;
+await Demo.iniciar({ vazio: true });
 
 // ---------- backend Python
-const py = spawn(PYTHON, [path.join(AQUI, "apoio_paridade.py")], { cwd: AQUI, stdio: ["pipe", "pipe", "inherit"] });
+const py = spawn(PYTHON, [path.join(AQUI, "apoio_paridade.py"), ...(process.argv.includes("--seed") ? ["--seed"] : [])], { cwd: AQUI, stdio: ["pipe", "pipe", "inherit"] });
 const linhas = createInterface({ input: py.stdout });
 const fila = [];
 linhas.on("line", (l) => fila.shift()(JSON.parse(l)));
@@ -80,6 +87,8 @@ function gerar(estado) {
     [3, () => ["DELETE", "/transacoes/" + algum(estado.transacoes)]],
     [2, () => ["POST", "/contas", { nome: textoAleatorio(), saldo: valorAleatorio() }]],
     [1, () => ["PUT", "/contas/" + algum(estado.contas), { nome: textoAleatorio(), saldo: valorAleatorio() }]],
+    [1, () => ["PUT", "/contas/" + algum(estado.contas), { nome: textoAleatorio(), saldoInicial: valorAleatorio() }]],
+    [1, () => ["POST", "/contas", escolher([{ nome: textoAleatorio() }, { nome: textoAleatorio(), saldoInicial: valorAleatorio() }, [], null])]],
     [1, () => ["DELETE", "/contas/" + algum(estado.contas)]],
     [2, () => ["POST", "/cartoes", { nome: textoAleatorio(), limiteTotal: valorAleatorio(), limiteUsado: chance(0.5) ? valorAleatorio() : 0,
                                      fechamento: escolher([1, 10, 31, 0, 32, "5", 5.5, null]), vencimento: escolher([1, 20, 31, 0, "x", null]) }]],
@@ -88,7 +97,9 @@ function gerar(estado) {
     [1, () => ["PUT", "/categorias/" + escolher([...catsDesp, "salario", "nao_existe"]), { limiteMensal: valorAleatorio() }]],
     [2, () => ["POST", "/metas", meta()]],
     [1, () => ["PUT", "/metas/" + algum(estado.metas), meta()]],
-    [1, () => ["DELETE", "/metas/" + algum(estado.metas)]],
+    [2, () => { const id = algum(estado.metas);
+               return escolher([["DELETE", "/metas/" + id], ["DELETE", "/metas/" + id, { confirmar: true }], ["DELETE", "/metas/" + id, { confirmar: escolher([false, 0, "", [], "sim"]) }],
+                                ["DELETE", "/metas/" + id + "?confirmar=1"]]); }],
     [3, () => ["POST", "/metas/" + algum(estado.metas) + "/aportes", { valor: valorAleatorio(), contaId: chance(0.9) ? algum(estado.contas) : escolher([null, "1", "x"]) }]],
     [2, () => ["POST", "/compras-planejadas", planejada()]],
     [1, () => ["PUT", "/compras-planejadas/" + algum(estado.comprasPlanejadas), planejada()]],
@@ -107,9 +118,9 @@ function gerar(estado) {
   return ops[0][1]();
 }
 
-// ---------- comparação (dinheiro com tolerância de meio centavo)
+// ---------- comparação (exata: os dois guardam centavos inteiros)
 function diferenca(a, b, caminho = "") {
-  if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= 0.005 ? null : `${caminho}: ${a} != ${b}`;
+  if (typeof a === "number" && typeof b === "number") return a === b ? null : `${caminho}: ${a} != ${b}`;
   if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return a === b ? null : `${caminho}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`;
   const chaves = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const k of chaves) { const d = diferenca(a[k], b[k], caminho + "." + k); if (d) return d; }
@@ -123,8 +134,12 @@ function normalizar(estado) {
 }
 
 // ---------- execução
-const tabelas = await proxima();
-Demo.usarTabelas(tabelas);
+const inicial = await proxima();
+if (JSON.stringify(inicial.esquema) !== JSON.stringify(ctx.__Seed.esquema)) {
+  console.log("O esquema SQL da demo (js/data/demo-dados.js) é diferente do que o Alembic cria. Rode: py scripts/gerar_demo.py");
+  process.exit(1);
+}
+Demo.usarTabelas(inicial.tabelas, inicial.esquema);
 const contagem = {};
 let falhas = 0;
 let estado = Demo.atender("GET", "/estado").corpo;
@@ -147,7 +162,7 @@ for (let i = 1; i <= TOTAL; i++) {
     falhas++;
     console.log(`\n#${i} ${metodo} ${caminho} ${JSON.stringify(corpo)}\n  demo:   ${js.status} ${JSON.stringify(js.corpo).slice(0, 200)}\n  python: ${pyR.status} ${JSON.stringify(pyR.corpo).slice(0, 200)}\n  diferença: ${d}`);
     if (falhas >= 5) break;
-    Demo.usarTabelas((await pedirPy({ tabelas: true }))); // volta a ficar igual ao Python e segue
+    { const t = await pedirPy({ tabelas: true }); Demo.usarTabelas(t.tabelas, t.esquema); } // volta a ficar igual ao Python e segue
     estado = Demo.atender("GET", "/estado").corpo;
   }
 }
