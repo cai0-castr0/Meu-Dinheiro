@@ -74,7 +74,11 @@ def categoria_local(t, existentes):
 # ------------------------------------------------------------------- datas
 def data_inicial(con):
     """De quando buscar transações: 90 dias na 1ª vez, depois a última sincronização menos a folga."""
-    ultima = ler_config(con, "pluggy_ultima_data")
+    return data_inicial_de(ler_config(con, "pluggy_ultima_data"))
+
+
+def data_inicial_de(ultima):
+    """O mesmo cálculo a partir da data da última sincronização (ou None). Usado também pela API v2."""
     if ultima:
         return (date.fromisoformat(ultima) - timedelta(days=DIAS_DE_FOLGA)).isoformat()
     try:
