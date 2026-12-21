@@ -1,0 +1,3 @@
+# Orquestração do ETL (docker compose de analytics/ e python -m analytics.fluxo)
+-r requirements.txt
+prefect>=3.1
