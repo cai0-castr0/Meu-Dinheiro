@@ -1,0 +1,58 @@
+# Versão publicada e gratuita do pipeline do Analytics: todo dia gera dados FICTÍCIOS com o seed,
+# roda o mesmo fluxo do Prefect (servidor temporário, só dentro do job) e grava o esquema
+# estrela em Parquet e DuckDB no branch "analytics-publicado". O painel Streamlit lê de lá.
+# (Agendamentos do GitHub Actions só rodam a partir da main.)
+name: Analytics diário
+
+on:
+  schedule:
+    - cron: "0 9 * * *"   # 6h em Brasília
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: analytics-publicado
+  cancel-in-progress: false
+
+jobs:
+  etl:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      PREFECT_SERVER_ANALYTICS_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: analytics/requirements*.txt
+      - run: pip install -r analytics/requirements-fluxo.txt
+      - name: ETL (Prefect) para Parquet e DuckDB
+        run: |
+          python -m analytics.fluxo --destino parquet:/tmp/publicar
+          python -m analytics.etl --seed --destino duckdb:/tmp/publicar/analytics.duckdb
+          python - <<'PY'
+          from analytics import consultas
+          t = consultas.ler_tabelas("parquet:/tmp/publicar")
+          assert len(t["fato_transacao"]) > 300, "ETL sem transações"
+          q = consultas.Consultas(t)
+          for nome in consultas.listar():
+              assert not q.rodar(nome).empty, nome
+          print("ok:", {k: len(v) for k, v in t.items()})
+          PY
+      - name: Publica no branch analytics-publicado (substitui o anterior, sem acumular histórico)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd /tmp/publicar
+          printf '# Analytics publicado\n\nGerado todo dia pelo workflow "Analytics diário" com dados FICTÍCIOS do seed.\nNão edite: cada execução substitui tudo.\n' > README.md
+          git init -q -b analytics-publicado
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "chore: analytics de $(date -u +%F) (dados fictícios)"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" analytics-publicado

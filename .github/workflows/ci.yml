@@ -1,5 +1,5 @@
 # Roda em todo push e pull request: lint, testes (SQLite e PostgreSQL), testes no
-# navegador (painel e demo), imagem Docker. Na main, publica o selo de cobertura.
+# navegador (painel e demo), imagem Docker e o docker compose do Analytics. Na main, publica o selo de cobertura.
 # A demo do GitHub Pages continua publicada direto da main (configuração do Pages),
 # então todo merge na main já atualiza a demo; este fluxo garante que só entra
 # na main o que passou nos testes.
@@ -53,14 +53,14 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - run: pip install -r requirements-dev.txt
+      - run: pip install -r requirements-dev.txt -r analytics/requirements-fluxo.txt
       - run: npm ci --no-audit --no-fund
       - name: pytest no SQLite (v1 e v2) com cobertura
-        run: python -m pytest -q --cov=api --cov=backend --cov=scripts --cov-report=term --cov-report=xml
+        run: python -m pytest -q --cov=api --cov=backend --cov=scripts --cov=analytics --cov-report=term --cov-report=xml
       - name: pytest da v2 no PostgreSQL
         env:
           MD_TESTE_POSTGRES: postgresql+psycopg://postgres:teste@127.0.0.1:5432/postgres
-        run: python -m pytest -q -m "not lento"
+        run: python -m pytest -q -m "not lento" --deselect tests/test_analytics.py::test_painel_streamlit
       - uses: actions/upload-artifact@v4
         with:
           name: cobertura
@@ -114,9 +114,31 @@ jobs:
       - if: always()
         run: docker compose down -v
 
+  analytics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sobe warehouse, Prefect, pipeline e painel
+        run: docker compose -f analytics/docker-compose.yml up -d --build --wait --wait-timeout 180
+      - name: O primeiro ETL carrega o warehouse e o painel responde
+        run: |
+          for i in $(seq 1 60); do
+            n=$(docker compose -f analytics/docker-compose.yml exec -T dw psql -U analytics -d warehouse -tAc "SELECT COUNT(*) FROM dw.fato_transacao" 2>/dev/null || true)
+            [ -n "$n" ] && [ "$n" -gt 0 ] && break
+            sleep 3
+          done
+          echo "dw.fato_transacao: $n linhas"; test "$n" -gt 300
+          curl -sf http://127.0.0.1:8501/_stcore/health
+          curl -sf -X POST http://127.0.0.1:4200/api/flow_runs/filter -H 'Content-Type: application/json' -d '{}' \
+            | python3 -c 'import json,sys; r=json.load(sys.stdin); print([x["state_type"] for x in r]); assert any(x["state_type"]=="COMPLETED" for x in r)'
+      - if: failure()
+        run: docker compose -f analytics/docker-compose.yml logs
+      - if: always()
+        run: docker compose -f analytics/docker-compose.yml down -v
+
   selo:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [lint, testes, navegador, docker]
+    needs: [lint, testes, navegador, docker, analytics]
     runs-on: ubuntu-latest
     permissions:
       contents: write

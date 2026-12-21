@@ -1,0 +1,78 @@
+# Meu Dinheiro Analytics com dados FICTÍCIOS: warehouse, orquestração e painel num comando.
+#
+#     docker compose -f analytics/docker-compose.yml up --build
+#
+#   http://localhost:8501   painel Streamlit (lê o warehouse)
+#   http://localhost:4200   Prefect: execuções do ETL, retries e logs
+#
+# O pipeline gera um banco fictício com o seed, roda o ETL uma vez ao subir e depois
+# todo dia às 6h (Brasília). Nada aqui lê ou grava em dados/. `down -v` apaga tudo.
+name: meu-dinheiro-analytics
+
+x-dw: &dw postgresql+psycopg://analytics:analytics-local@dw:5432/warehouse
+
+services:
+  dw:  # warehouse: esquema estrela no schema "dw"
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: warehouse
+      POSTGRES_USER: analytics
+      POSTGRES_PASSWORD: analytics-local  # só dados fictícios, só neste computador
+    volumes:
+      - warehouse:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U analytics -d warehouse"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  prefect:
+    image: prefecthq/prefect:3-python3.12
+    command: prefect server start --host 0.0.0.0
+    environment:
+      PREFECT_SERVER_ANALYTICS_ENABLED: "false"
+      PREFECT_UI_API_URL: http://localhost:4200/api
+    ports:
+      - "127.0.0.1:4200:4200"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4200/api/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  pipeline:
+    build:
+      context: ..
+      dockerfile: analytics/Dockerfile
+    command: ["sh", "-c", "python -m analytics.fluxo --destino \"$$MD_ANALYTICS_DW\" --servir"]
+    environment:
+      MD_ANALYTICS_DW: *dw
+      PREFECT_API_URL: http://prefect:4200/api
+    depends_on:
+      dw:
+        condition: service_healthy
+      prefect:
+        condition: service_healthy
+
+  painel:
+    build:
+      context: ..
+      dockerfile: analytics/Dockerfile
+    command: streamlit run analytics/painel.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
+    environment:
+      MD_ANALYTICS_FONTE: *dw
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      dw:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  warehouse:
