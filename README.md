@@ -323,6 +323,7 @@ py -m pytest --cov=api --cov=backend --cov=scripts    # com cobertura
 | `test_migracao_0002.py` | migração multiusuário: leva tudo para o usuário local, volta igual, preserva os ids e bate com os modelos |
 | `test_autenticacao.py` | MODO=demo: login, token vencido ou falso, isolamento entre usuários, visitante e limpeza, limites, CORS |
 | `test_sincronizacao.py` | gravação da sincronização com os bancos nas duas versões |
+| `test_analytics.py` | ETL e esquema estrela, consultas SQL (DuckDB e PostgreSQL), previsão, fluxo do Prefect e painel |
 | `test_ferramentas_ci.py` | trava que recusa `dados/`, bancos e `.env` no git; selo de cobertura |
 
 Para rodar a v2 também no PostgreSQL, aponte `MD_TESTE_POSTGRES` para um banco de
@@ -347,6 +348,17 @@ node tests/e2e-navegador.mjs             # navegador automático (precisa de pla
 API=v2 node tests/e2e-navegador.mjs      # o mesmo, com o modo pessoal na API v2
 ```
 
+## Analytics (dados)
+
+A pasta [analytics/](analytics/README.md) é a parte de engenharia e análise de dados, sempre
+com dados **fictícios** do seed: ETL em pandas para um esquema estrela (`dw`) em PostgreSQL,
+Parquet ou DuckDB; orquestração com **Prefect** (retry, logs, execução diária); 8 consultas SQL
+com CTEs e funções de janela em `analytics/sql/`; previsão de gastos com backtest; e um painel
+**Streamlit**. Tudo sobe com `docker compose -f analytics/docker-compose.yml up --build`, e um
+workflow diário do GitHub Actions publica o resultado no branch `analytics-publicado`.
+
+<img src="docs/analytics-painel.png" alt="Painel do Meu Dinheiro Analytics" width="70%">
+
 ## CI e qualidade
 
 Todo push e pull request roda o [workflow de CI](.github/workflows/ci.yml) no GitHub Actions:
@@ -357,6 +369,7 @@ Todo push e pull request roda o [workflow de CI](.github/workflows/ci.yml) no Gi
 | `testes` | a suíte inteira no SQLite (v1 e v2) com cobertura e a v2 de novo num PostgreSQL 16 |
 | `navegador` | paridade da demo (sql.js) com a API v2 e o teste no Chrome, com o servidor v1 e com a API v2 |
 | `docker` | `docker compose build` e `up`, e confere que a API pede login e que o visitante entra |
+| `analytics` | sobe o `docker compose` do Analytics e confere que o primeiro ETL carregou o warehouse, que o Prefect registrou a execução e que o painel responde |
 | `selo` | só na `main`: grava o selo de cobertura no branch `selos` (é o selo lá em cima) |
 
 A demo do GitHub Pages continua sendo publicada direto da `main`: o merge na `main`

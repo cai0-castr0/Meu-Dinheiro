@@ -240,16 +240,20 @@ A demo do Pages roda **inteira no navegador**, então ela **não tem login nem "
 
 ### Fase 7: Meu Dinheiro Analytics (dados)
 Fonte: o banco de **dados sintéticos** gerado pelo `seed`. Nunca dados reais.
-- [ ] Pasta `analytics/` com ETL em Python (pandas) que extrai da API ou do banco, limpa e carrega no warehouse.
-- [ ] Esquema estrela em um schema `dw` no PostgreSQL: `fato_transacao`, `dim_tempo`, `dim_categoria`, `dim_conta`, `dim_tipo`. Começar só com a fato e duas dimensões.
-- [ ] Orquestração com **Prefect** (escolha do Caio) no Docker Compose: execução diária, retry e logs. Isso roda **local**, para demonstrar a habilidade.
-- [ ] Versão gratuita e publicada do pipeline: um workflow agendado do **GitHub Actions** (cron) executa o mesmo ETL e grava o resultado em Parquet ou DuckDB.
-- [ ] Consultas SQL analíticas (window functions, CTEs) versionadas em `analytics/sql/`.
+- [x] Pasta `analytics/` com ETL em Python (pandas) que extrai da API ou do banco, limpa e carrega no warehouse.
+- [x] Esquema estrela em um schema `dw` no PostgreSQL: `fato_transacao`, `dim_tempo`, `dim_categoria`, `dim_conta`, `dim_tipo`. Começar só com a fato e duas dimensões.
+- [x] Orquestração com **Prefect** (escolha do Caio) no Docker Compose: execução diária, retry e logs. Isso roda **local**, para demonstrar a habilidade.
+- [x] Versão gratuita e publicada do pipeline: um workflow agendado do **GitHub Actions** (cron) executa o mesmo ETL e grava o resultado em Parquet ou DuckDB.
+- [x] Consultas SQL analíticas (window functions, CTEs) versionadas em `analytics/sql/`.
 - [ ] Dashboard público e gratuito em **Streamlit** (escolha do Caio; Streamlit Community Cloud, a confirmar se continua gratuito e sem cartão) lendo os dados do ETL. Gráficos: gasto por categoria, evolução mensal, receita × despesa, uso do limite dos cartões, progresso das metas.
-- [ ] Opcional: previsão simples de gastos do próximo mês, com métricas explicadas.
-- [ ] Prefect não tem hospedagem gratuita fácil para este caso: publicar prints e GIFs no README e manter o `docker compose up` como forma de reproduzir.
+- [x] Opcional: previsão simples de gastos do próximo mês, com métricas explicadas.
+- [x] Prefect não tem hospedagem gratuita fácil para este caso: publicar prints e GIFs no README e manter o `docker compose up` como forma de reproduzir.
 
 **Pronto quando:** `docker compose up` sobe o pipeline, o warehouse e o dashboard com dados fictícios.
+
+> *Feito (21/12/2026, branch `fase-7-analytics`):* tudo em `analytics/` (veja `analytics/README.md`). O ETL lê o banco da API v2 gerado pelo seed (recusa `dados/`), limpa e monta o esquema estrela com as cinco tabelas pedidas (as cinco de uma vez, já que eram pequenas) mais duas fotografias do dia (`foto_cartao`, `foto_meta`) para os gráficos de cartões e metas; valores em centavos; chaves validadas antes da carga e criadas como restrições no PostgreSQL e no DuckDB. Prefect 3: tarefas com retry só para falha passageira, logs e agendamento diário às 6h de Brasília. `docker compose -f analytics/docker-compose.yml up --build` sobe warehouse, Prefect, pipeline e painel (verificado no CI, que confere o warehouse carregado e a execução registrada no Prefect). Workflow `Analytics diário` (cron) grava Parquet + DuckDB no branch `analytics-publicado` (só roda depois do merge na `main`). 8 consultas SQL com CTEs e janelas, testadas iguais no DuckDB e no PostgreSQL. Previsão com 3 métodos escolhidos por backtest (MAE/MAPE). Print do painel em `docs/analytics-painel.png`.
+>
+> **Falta você:** publicar o painel no Streamlit Community Cloud exige entrar lá com a sua conta do GitHub (gratuito e, pelo que consta hoje, sem cartão; confirme na hora de criar). É só apontar para `analytics/painel.py` na `main` depois do merge. Até lá, o item do dashboard público fica em aberto.
 
 ### Fase 8: Documentação e vitrine
 - [ ] README com: o que é, links das demos, GIFs, diagrama de arquitetura, stack, como rodar, como testar.
