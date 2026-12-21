@@ -3,15 +3,16 @@
 [![CI](https://github.com/cai0-castr0/Meu-Dinheiro/actions/workflows/ci.yml/badge.svg)](https://github.com/cai0-castr0/Meu-Dinheiro/actions/workflows/ci.yml)
 [![Cobertura](https://raw.githubusercontent.com/cai0-castr0/Meu-Dinheiro/selos/cobertura.svg)](https://github.com/cai0-castr0/Meu-Dinheiro/actions/workflows/ci.yml)
 
-Painel pessoal de finanças em HTML, CSS e JavaScript (React via CDN), com os
-dados guardados num banco **SQLite** de verdade, servido por um back-end
-pequeno em **Python** (só biblioteca padrão, nada para instalar). Sincroniza
-contas, cartões e transações com os bancos pelo Open Finance (Pluggy).
-Há também uma [API v2](#api-v2-fastapi) em FastAPI + SQLAlchemy + Alembic, com
-PostgreSQL opcional, que atende o mesmo front-end.
+Painel de finanças pessoais que eu uso no dia a dia, com os meus dados num SQLite local, e que
+virou um projeto de portfólio completo: duas versões do back-end testadas uma contra a outra, uma
+demo pública que roda **inteira no navegador**, API com login e modo visitante, CI/CD com
+contêineres e uma camada de engenharia de dados com warehouse, orquestração e painel analítico.
 
-**Demonstração online:** https://cai0-castr0.github.io/Meu-Dinheiro/ — roda no
-navegador, sem servidor, com dados fictícios (veja [Modo demonstração](#modo-demonstração)).
+| Demo | Onde | Como |
+|---|---|---|
+| **Painel** (demo no navegador) | https://cai0-castr0.github.io/Meu-Dinheiro/ | abre direto, sem login; SQLite em WebAssembly com dados fictícios |
+| **API com login e visitante** | `docker compose up` | FastAPI + PostgreSQL; "Entrar como visitante" cria uma conta de 24 h |
+| **Analytics** | `docker compose -f analytics/docker-compose.yml up --build` | warehouse + Prefect + painel Streamlit |
 
 <p>
   <img src="docs/captura-computador.png" alt="Visão geral do painel no computador" width="72%">
@@ -22,7 +23,83 @@ Telas: Visão geral, Contas bancárias (com extrato e sincronização), Cartões
 crédito, Transações (filtros e gráficos), Orçamento por categoria, Metas
 financeiras (com aportes), Compras planejadas e Lista rápida de mercado.
 
-## Como abrir
+<img src="docs/login-visitante.gif" alt="Login e modo visitante da API" width="60%">
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+  subgraph Navegador
+    UI["Painel React<br/>(sem build)"] --> API_JS["js/data/api.js<br/>interface única"]
+    API_JS -->|"demo (GitHub Pages)"| DEMO["demo.js<br/>SQLite em WebAssembly"]
+  end
+  API_JS -->|"fetch /api"| V1["v1: servidor.py<br/>Python puro"]
+  API_JS -->|"fetch /api + JWT"| V2["API v2: FastAPI<br/>Pydantic + SQLAlchemy"]
+  V1 --> SQLITE[("SQLite<br/>uso pessoal")]
+  V2 --> SQLITE
+  V2 --> PG[("PostgreSQL<br/>Docker / nuvem")]
+  V1 & V2 -.->|"sincronização"| PLUGGY["Pluggy<br/>Open Finance"]
+  SEED["scripts/seed.py<br/>dados fictícios"] --> ETL["analytics/etl.py<br/>fluxo Prefect"]
+  ETL --> DW[("dw: esquema estrela<br/>PostgreSQL / Parquet / DuckDB")]
+  DW --> ST["Painel Streamlit"]
+```
+
+- **Duas versões do back-end, mesmas rotas.** A v1 (biblioteca padrão do Python) é a que roda
+  no uso pessoal; a v2 (FastAPI) traz validação declarativa, centavos, migrações e login. A mesma
+  suíte roda contra as duas, e um teste de paridade compara as respostas pedido a pedido.
+- **Uma interface no front, dois adaptadores.** As telas só falam com `api.js`; por baixo, ou é
+  HTTP, ou é a demo, que atende as mesmas rotas dentro do navegador sobre o mesmo esquema SQL.
+- **Dados reais nunca saem do computador.** `dados/` fica fora do git (com trava no pre-commit e
+  no CI), testes usam bancos temporários, demo e Analytics usam só o seed fictício.
+
+As decisões estão registradas em [docs/adr/](docs/adr/README.md).
+
+## Stack
+
+| Camada | Tecnologias |
+|---|---|
+| Front | React 18, JSX compilado no navegador (Babel), Tailwind, gráficos em SVG próprios |
+| Back-end v1 | Python 3 (só biblioteca padrão), `http.server`, `sqlite3` |
+| Back-end v2 | FastAPI, Pydantic 2, SQLAlchemy 2, Alembic, PyJWT, argon2, Uvicorn |
+| Bancos | SQLite (WAL), PostgreSQL 16, sql.js (SQLite em WebAssembly) |
+| Dados | pandas, DuckDB, Parquet (pyarrow), Prefect 3, Streamlit, Altair |
+| Integração | Pluggy (Open Finance) |
+| Qualidade | pytest + cobertura, Playwright (Chrome), ruff, pre-commit, GitHub Actions, Docker Compose |
+
+## Começo rápido
+
+```
+py servidor.py                                   # uso pessoal (v1): http://localhost:8080
+py -m pip install -r requirements-dev.txt
+py -m api                                        # mesma coisa na API v2: http://localhost:8000 (docs em /docs)
+py -m pytest                                     # testes (v1 e v2)
+docker compose up                                # API com login e visitante + PostgreSQL (veja .env.example)
+docker compose -f analytics/docker-compose.yml up --build     # Analytics
+```
+
+## Bugs encontrados e como corrigi
+
+Um teste de estresse (servidor real, milhares de pedidos aleatórios, concorrência e navegador
+automatizado) achou 23 problemas na primeira versão e mais 5 numa segunda rodada. Os mais
+interessantes, todos hoje cobertos por teste automático:
+
+| Problema | Causa | Correção |
+|---|---|---|
+| Estorno em dobro e cobrança repetida com cliques simultâneos | duas requisições liam o mesmo saldo e gravavam por cima | gravações em fila (`BEGIN IMMEDIATE` + WAL); teste com 200 receitas e 60 compras simultâneas fecha no centavo |
+| `database is locked` sob carga | conexões disputando o arquivo sem espera | modo WAL e espera de 30 s; na v2, transação por pedido |
+| Tela em branco com data nula ou valor `Infinity` | o servidor aceitava e o React quebrava ao formatar | validação (`NaN`, `Infinity`, > R$ 1 bilhão, datas impossíveis) e tela de erro por aba |
+| Migração vazia apagava o banco | a rota de importar substituía tudo pelo que chegasse | migração só uma vez e nunca com corpo vazio; depois, recusada para sempre |
+| Saldo errado no último centavo | dinheiro em ponto flutuante (`REAL`) | v2 em centavos inteiros ([ADR 0003](docs/adr/0003-dinheiro-em-centavos.md)) |
+| Vencimento do cartão um dia antes | data da Pluggy à meia-noite UTC convertida para Brasília | meia-noite UTC tratada como data sem hora |
+| Cada sincronização "gastava" ids | `INSERT OR IGNORE` avança o AUTOINCREMENT mesmo sem gravar | a transação já existente é pulada antes do INSERT |
+| Conexões recusadas com 40 pedidos ao mesmo tempo | fila de conexões padrão do Python (5) | servidor com fila de 128 |
+| Página rolando para o lado no celular | tabela para leitores de tela sem largura contida | tabela dentro de um `div` `sr-only` |
+| Pastas listadas e servidor caindo com `%00` na URL | o servidor de arquivos padrão listava diretórios e não tratava o byte nulo | lista fechada de caminhos públicos; o resto (inclusive `..%2f`, `%2e%2e`, `%00`) responde 404 |
+
+Um achado continua em aberto: o esquema não tem **pagamento de fatura** do cartão (registrado
+como `xfail` nos testes). Relatório completo em [tests/RELATORIO.md](tests/RELATORIO.md).
+
+## Uso pessoal (v1)
 
 Dentro desta pasta, rode:
 
@@ -80,7 +157,9 @@ dados/pluggy.json           suas credenciais da Pluggy (você cria; fora do Git)
 tests/                      testes automáticos (pytest) e o relatório do teste de estresse
 scripts/seed.py             gera um banco com dados fictícios (Faker, semente fixa) para testes e demo
 PLANO.md                    plano de evolução do projeto, fase a fase
-docs/                       capturas de tela usadas neste README
+docs/                       capturas de tela e GIF deste README; docs/adr/ com as decisões de arquitetura
+analytics/                  ETL, esquema estrela, consultas SQL, previsão, fluxo Prefect e painel Streamlit
+.github/workflows/          CI (lint, testes, navegador, Docker, Analytics) e o ETL diário publicado
 
 index.html                  página principal: carrega bibliotecas, CSS e scripts na ordem
 css/styles.css              estilos globais
