@@ -27,8 +27,9 @@ from datetime import date, timedelta
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
-if str(RAIZ) not in sys.path:
-    sys.path.insert(0, str(RAIZ))
+for _caminho in (RAIZ, RAIZ / "scripts"):
+    if str(_caminho) not in sys.path:
+        sys.path.insert(0, str(_caminho))
 
 from faker import Faker  # noqa: E402
 
@@ -385,6 +386,24 @@ def exportar_json(banco_path, destino):
     return tabelas
 
 
+def gerar_v2(saida, semente=42, anos=3, hoje=None, forcar=False):
+    """Mesmos dados, no formato da API v2: gera na v1 (temporário) e converte com scripts/migrar_banco_v1.py."""
+    import tempfile
+    from migrar_banco_v1 import migrar
+    saida = Path(saida)
+    if _dentro_de_dados(saida):
+        raise ErroSeed("Recusado: o seed nunca grava dentro de dados/ (lá fica o banco pessoal de verdade).")
+    if saida.exists():
+        if not forcar:
+            raise ErroSeed(f"{saida} já existe. Use --forcar para substituir.")
+        saida.unlink()
+    with tempfile.TemporaryDirectory() as pasta:
+        v1 = Path(pasta) / "v1.db"
+        resumo = gerar(v1, semente, anos, hoje)
+        migrar(v1, saida)
+    return resumo
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description="Gera um banco do Meu Dinheiro com dados fictícios.")
     p.add_argument("--saida", required=True, help="arquivo .db a criar (nunca dentro de dados/)")
@@ -393,11 +412,15 @@ def main(argv=None):
     p.add_argument("--hoje", type=date.fromisoformat, default=None, help="AAAA-MM-DD (padrão: hoje)")
     p.add_argument("--json", help="também exporta as tabelas para este arquivo JSON")
     p.add_argument("--forcar", action="store_true", help="substitui o arquivo de saída se ele existir")
+    p.add_argument("--v2", action="store_true", help="grava no formato da API v2 (py -m api --banco ...)")
     args = p.parse_args(argv)
     try:
-        resumo = gerar(args.saida, args.semente, args.anos, args.hoje, args.forcar)
-        if args.json:
-            exportar_json(args.saida, args.json)
+        if args.v2:
+            resumo = gerar_v2(args.saida, args.semente, args.anos, args.hoje, args.forcar)
+        else:
+            resumo = gerar(args.saida, args.semente, args.anos, args.hoje, args.forcar)
+            if args.json:
+                exportar_json(args.saida, args.json)
     except ErroSeed as e:
         print(e, file=sys.stderr)
         return 2
