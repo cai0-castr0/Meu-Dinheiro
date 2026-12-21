@@ -1,0 +1,138 @@
+# Roda em todo push e pull request: lint, testes (SQLite e PostgreSQL), testes no
+# navegador (painel e demo), imagem Docker. Na main, publica o selo de cobertura.
+# A demo do GitHub Pages continua publicada direto da main (configuração do Pages),
+# então todo merge na main já atualiza a demo; este fluxo garante que só entra
+# na main o que passou nos testes.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff==0.16.9
+      - run: ruff check .
+      - name: Nada de dados pessoais ou segredos no git
+        run: python scripts/checar_dados.py
+
+  testes:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: teste
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: pip install -r requirements-dev.txt
+      - run: npm ci --no-audit --no-fund
+      - name: pytest no SQLite (v1 e v2) com cobertura
+        run: python -m pytest -q --cov=api --cov=backend --cov=scripts --cov-report=term --cov-report=xml
+      - name: pytest da v2 no PostgreSQL
+        env:
+          MD_TESTE_POSTGRES: postgresql+psycopg://postgres:teste@127.0.0.1:5432/postgres
+        run: python -m pytest -q -m "not lento"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cobertura
+          path: coverage.xml
+
+  navegador:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: pip install -r requirements-dev.txt
+      - run: npm ci --no-audit --no-fund
+      - run: npm run css
+      - name: Paridade da demo (sql.js) com a API v2
+        run: npm run paridade
+      - name: Painel e demo no Chrome (servidor v1)
+        env:
+          TAILWIND_CSS: node_modules/.tw.css
+        run: npm run e2e
+      - name: Painel e demo no Chrome (API v2)
+        env:
+          TAILWIND_CSS: node_modules/.tw.css
+          API: v2
+        run: npm run e2e
+
+  docker:
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_SENHA: senha-so-do-ci
+      JWT_SEGREDO: segredo-so-do-ci-com-mais-de-32-caracteres
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build
+      - run: docker compose up -d --wait --wait-timeout 120
+      - name: A API responde (401 sem login, visitante entra)
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/estado)" = 401
+          token=$(curl -sf -X POST http://127.0.0.1:8000/api/auth/visitante | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+          curl -sf -H "Authorization: Bearer $token" http://127.0.0.1:8000/api/estado | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["transacoes"], d; print(len(d["transacoes"]), "transações de exemplo")'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/)" = 200
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down -v
+
+  selo:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lint, testes, navegador, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cobertura
+      - name: Publica o selo de cobertura no branch "selos"
+        run: |
+          python3 scripts/selo_cobertura.py coverage.xml /tmp/cobertura.svg
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin selos || true
+          if git rev-parse --verify -q origin/selos; then git switch -C selos origin/selos; else git switch --orphan selos; fi
+          cp /tmp/cobertura.svg cobertura.svg
+          git add cobertura.svg
+          git diff --cached --quiet || git commit -qm "chore: selo de cobertura (${GITHUB_SHA::7})"
+          git push origin selos
