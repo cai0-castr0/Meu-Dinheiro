@@ -256,10 +256,12 @@ Fonte: o banco de **dados sintéticos** gerado pelo `seed`. Nunca dados reais.
 > **Falta você:** publicar o painel no Streamlit Community Cloud exige entrar lá com a sua conta do GitHub (gratuito e, pelo que consta hoje, sem cartão; confirme na hora de criar). É só apontar para `analytics/painel.py` na `main` depois do merge. Até lá, o item do dashboard público fica em aberto.
 
 ### Fase 8: Documentação e vitrine
-- [ ] README com: o que é, links das demos, GIFs, diagrama de arquitetura, stack, como rodar, como testar.
-- [ ] Pasta `docs/adr/` com decisões curtas (por que FastAPI, por que dois adaptadores, por que centavos, por que SQLite local e PostgreSQL na nuvem).
-- [ ] Seção "Bugs encontrados e como corrigi" baseada no relatório de estresse, sem dados reais.
-- [ ] Texto curto para a página do meu portfólio: problema, stack, desafios e resultados.
+- [x] README com: o que é, links das demos, GIFs, diagrama de arquitetura, stack, como rodar, como testar.
+- [x] Pasta `docs/adr/` com decisões curtas (por que FastAPI, por que dois adaptadores, por que centavos, por que SQLite local e PostgreSQL na nuvem).
+- [x] Seção "Bugs encontrados e como corrigi" baseada no relatório de estresse, sem dados reais.
+- [x] Texto curto para a página do meu portfólio: problema, stack, desafios e resultados.
+
+> *Feito (21/12/2026, branch `fase-8-docs`):* o README abre com a vitrine (o que é, as três demos, capturas e o GIF do login, diagrama de arquitetura em Mermaid, stack, começo rápido e a tabela "Bugs encontrados e como corrigi", tirada do relatório de estresse e do commit `a7a8151`, sem dados reais); o detalhe de cada parte continua logo abaixo. `docs/adr/` tem 7 decisões: as 4 pedidas mais a demo com sql.js, os dois modos (local e demo) e o front sem build. O texto do portfólio está em `docs/portfolio.md`.
 
 ### Fase 9 (opcional): Segundo back-end
 Só se eu pedir. Escolher entre uma API em **Spring Boot** (para vagas Java) ou um **serviço de notificações com fila** (Redis + Celery), em repositório separado.
