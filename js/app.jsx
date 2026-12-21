@@ -8,6 +8,8 @@ function App() {
   const [carregando, setCarregando] = useState(true);
   const [erroConexao, setErroConexao] = useState("");
   const [activeTab, setActiveTab] = useState("overview");
+  const [filtroTransacoes, setFiltroTransacoes] = useState(null); // filtro com que a tela de Transações abre
+  const [novaTransacao, setNovaTransacao] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [toast, setToast] = useState(null); // { texto, erro }
   const timersValor = useRef({});
@@ -92,12 +94,19 @@ function App() {
   };
 
   const currentTab = TABS.find((t) => t.key === activeTab);
-  /* Troca de tela: volta ao topo e deixa a animação de entrada (css/styles.css) cuidar do resto. */
-  const trocarTela = (key) => {
-    if (key === activeTab) return;
+  /* Troca de tela: volta ao topo e deixa a animação de entrada (css/styles.css) cuidar do resto.
+     filtro (opcional) só vale para Transações: { tipo, periodo, categoria, origem }. */
+  const trocarTela = (key, filtro) => {
+    if (key === activeTab && !filtro && !filtroTransacoes) return;
+    setFiltroTransacoes(filtro || null);
     setActiveTab(key);
     window.scrollTo({ top: 0 });
   };
+  const botaoNovaTransacao = activeTab === "overview" && (
+    <button onClick={() => setNovaTransacao(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-[#D4AF6A] text-[#0D1917] font-semibold text-xs px-3 py-2 hover:brightness-110 transition">
+      <Icon name="plus" className="w-3.5 h-3.5" strokeWidth={2.4} /> Nova transação
+    </button>
+  );
 
   if (carregando) return <div className="min-h-screen flex items-center justify-center text-[#F1E9D8]/60">Carregando dados do banco…</div>;
   if (erroConexao) return (
@@ -114,13 +123,14 @@ function App() {
     <div className="min-h-screen flex">
       <Sidebar active={activeTab} onSelect={trocarTela} open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6">
-        <TopBar title={currentTab.label} onMenuClick={() => setSidebarOpen(true)} />
+        <TopBar title={currentTab.label} onMenuClick={() => setSidebarOpen(true)} acao={botaoNovaTransacao} />
         <ErrorBoundary chave={activeTab}>
-        <div key={activeTab} className="tela-anim">
-        {activeTab === "overview" && <OverviewScreen contas={contas} cartoes={cartoes} categorias={categorias} transacoes={transacoes} metas={metas} onAddTransacao={handleAddTransacao} setActiveTab={trocarTela} />}
-        {activeTab === "contas" && <ContasScreen contas={contas} transacoes={transacoes} onSaveConta={handleSaveConta} onDeleteConta={handleDeleteConta} />}
+        {/* a chave inclui o filtro: vir de outro atalho com outro filtro recria a tela de Transações */}
+        <div key={activeTab + JSON.stringify(filtroTransacoes || {})} className="tela-anim">
+        {activeTab === "overview" && <OverviewScreen contas={contas} cartoes={cartoes} categorias={categorias} transacoes={transacoes} navegar={trocarTela} />}
+        {activeTab === "contas" && <ContasScreen contas={contas} transacoes={transacoes} categorias={categorias} onSaveConta={handleSaveConta} onDeleteConta={handleDeleteConta} navegar={trocarTela} />}
         {activeTab === "cartoes" && <CartoesScreen cartoes={cartoes} transacoes={transacoes} onSaveCartao={handleSaveCartao} onDeleteCartao={handleDeleteCartao} />}
-        {activeTab === "transacoes" && <TransacoesScreen contas={contas} cartoes={cartoes} categorias={categorias} transacoes={transacoes} onAddTransacao={handleAddTransacao} onUpdateTransacao={handleUpdateTransacao} onDeleteTransacao={handleDeleteTransacao} />}
+        {activeTab === "transacoes" && <TransacoesScreen contas={contas} cartoes={cartoes} categorias={categorias} transacoes={transacoes} onAddTransacao={handleAddTransacao} onUpdateTransacao={handleUpdateTransacao} onDeleteTransacao={handleDeleteTransacao} filtroInicial={filtroTransacoes} />}
         {activeTab === "orcamento" && <OrcamentoScreen categorias={categorias} transacoes={transacoes} onUpdateLimite={handleUpdateCategoriaLimite} />}
         {activeTab === "metas" && <MetasScreen metas={metas} contas={contas} categorias={categorias} onSaveMeta={handleSaveMeta} onDeleteMeta={handleDeleteMeta} onDeposit={handleDeposit} />}
         {activeTab === "comprasPlanejadas" && <ComprasPlanejadasScreen comprasPlanejadas={comprasPlanejadas} categorias={categorias} onSaveItem={handleSavePlanned} onDeleteItem={handleDeletePlanned} onToggleComprado={handleTogglePlanned} />}
@@ -128,6 +138,8 @@ function App() {
         </div>
         </ErrorBoundary>
       </div>
+      {novaTransacao && <TransactionModal contas={contas} cartoes={cartoes} categorias={categorias} onClose={() => setNovaTransacao(false)}
+        onSave={async (d) => { if (await handleAddTransacao(d)) setNovaTransacao(false); }} />}
       <Toast message={toast} />
     </div>
   );

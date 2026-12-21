@@ -55,9 +55,11 @@ index.html                  página principal: carrega bibliotecas, CSS e script
 css/styles.css              estilos globais
 js/core/icones.jsx          hooks do React (useState etc.), ícones SVG e <Icon>
 js/core/categorias.js       categorias de receita, catMap, priorityStyle
-js/core/helpers.js          formatMoney, formatDate, todayISO, isCurrentMonth, monthLabel
+js/core/helpers.js          formatMoney, formatDate, todayISO, isCurrentMonth, monthLabel,
+                            parseValor (aceita vírgula), valorParaCampo, isoParaBR/brParaISO (datas DD/MM/AAAA)
 js/data/api.js              chamadas à API (fetch) e migração do localStorage antigo
-js/components/...           Field, ProgressBar, Toast, ModalShell, OrigemSelect, Sidebar, TopBar, TransactionModal
+js/components/...           Field, ProgressBar, Toast, ModalShell, OrigemSelect, CampoValor, CampoData,
+                            Sidebar, TopBar, TransactionModal
 js/components/graficos.jsx  gráficos das telas (colunas, linha, barras, barra dividida, anel), em HTML/SVG sem biblioteca
 js/screens/01..08           uma tela por arquivo
 js/app.jsx                  componente App: carrega o estado do servidor e chama a API

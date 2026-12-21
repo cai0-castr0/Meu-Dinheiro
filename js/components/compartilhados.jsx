@@ -95,3 +95,73 @@ function OrigemSelect({ value, onChange, contas, cartoes, allowCartao }) {
     </select>
   );
 }
+/* Campo de dinheiro. Aceita "13,40" ou "13.40" (o campo numérico do navegador recusava a vírgula).
+   As setinhas, e as teclas ↑ e ↓, somam ou tiram R$ 1,00 (passo), mantendo os centavos.
+   valor é o texto do campo; onChange recebe o texto novo. Converta com parseValor() ao salvar. */
+function CampoValor({ valor, onChange, passo = 1, negativo = false, className = INPUT_CLS, compacto = false, ...resto }) {
+  const limpar = (t) => {
+    let s = t.replace(negativo ? /[^\d.,-]/g : /[^\d.,]/g, "");
+    if (negativo) s = s.replace(/(?!^)-/g, "");
+    return s;
+  };
+  const somar = (delta) => {
+    const atual = parseValor(valor);
+    let novo = (Number.isFinite(atual) ? atual : 0) + delta;
+    if (!negativo) novo = Math.max(0, novo);
+    onChange(valorParaCampo(Math.round(novo * 100) / 100));
+  };
+  const teclas = (e) => {
+    if (e.key === "ArrowUp") { e.preventDefault(); somar(passo); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); somar(-passo); }
+    if (resto.onKeyDown) resto.onKeyDown(e);
+  };
+  const seta = "flex-1 flex items-center justify-center text-[#F1E9D8]/45 hover:text-[#D4AF6A] hover:bg-white/[0.04] transition";
+  return (
+    <div className="relative">
+      <input {...resto} type="text" inputMode="decimal" autoComplete="off" value={valor ?? ""} onChange={(e) => onChange(limpar(e.target.value))} onKeyDown={teclas}
+             className={className + (compacto ? " pr-6" : " pr-9")} />
+      {!resto.disabled && (
+        <div className={"absolute inset-y-[3px] right-[3px] flex flex-col rounded-md overflow-hidden " + (compacto ? "w-4" : "w-6")}>
+          <button type="button" tabIndex={-1} onClick={() => somar(passo)} aria-label="Somar R$ 1" title="+ R$ 1,00" className={seta}>
+            <svg viewBox="0 0 10 6" className="w-2.5 h-1.5" fill="currentColor"><path d="M5 0 10 6H0Z" /></svg>
+          </button>
+          <button type="button" tabIndex={-1} onClick={() => somar(-passo)} aria-label="Tirar R$ 1" title="- R$ 1,00" className={seta}>
+            <svg viewBox="0 0 10 6" className="w-2.5 h-1.5" fill="currentColor"><path d="M0 0h10L5 6Z" /></svg>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+/* Campo de data sempre em DD/MM/AAAA, seja qual for o idioma do navegador
+   (o campo de data nativo seguia o idioma do Chrome e aparecia MM/DD/AAAA).
+   As barras entram sozinhas enquanto se digita. O botão do calendário abre o seletor do navegador.
+   valor e onChange usam AAAA-MM-DD, como o banco; data incompleta ou inválida vira "". */
+function CampoData({ valor, onChange, className = INPUT_CLS }) {
+  const [texto, setTexto] = useState(isoParaBR(valor));
+  const seletor = useRef(null);
+  useEffect(() => { if ((valor || "") !== brParaISO(texto)) setTexto(isoParaBR(valor)); }, [valor]);
+  const digitar = (bruto) => {
+    const n = bruto.replace(/\D/g, "").slice(0, 8);
+    const t = n.length > 4 ? n.slice(0, 2) + "/" + n.slice(2, 4) + "/" + n.slice(4) : n.length > 2 ? n.slice(0, 2) + "/" + n.slice(2) : n;
+    setTexto(t);
+    onChange(brParaISO(t));
+  };
+  const abrirCalendario = () => {
+    const el = seletor.current;
+    if (!el) return;
+    try { el.showPicker(); } catch (e) { el.focus(); el.click(); }
+  };
+  const invalida = texto.length === 10 && !brParaISO(texto);
+  return (
+    <div className="relative">
+      <input type="text" inputMode="numeric" placeholder="DD/MM/AAAA" value={texto} onChange={(e) => digitar(e.target.value)} maxLength={10}
+             className={className + " pr-9 tabular-nums" + (invalida ? " border-[#E0847F]/60" : "")} aria-invalid={invalida || undefined} />
+      <button type="button" onClick={abrirCalendario} aria-label="Abrir calendário" className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 text-[#F1E9D8]/45 hover:text-[#D4AF6A] transition">
+        <Icon name="calendar" className="w-4 h-4" />
+      </button>
+      <input ref={seletor} type="date" tabIndex={-1} aria-hidden="true" value={valor || ""} onChange={(e) => { setTexto(isoParaBR(e.target.value)); onChange(e.target.value); }}
+             className="absolute right-0 bottom-0 w-px h-px opacity-0 pointer-events-none" />
+    </div>
+  );
+}

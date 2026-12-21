@@ -1,16 +1,16 @@
 /* ================= Tela 6: Metas financeiras ================= */
 function GoalModal({ initial, categorias, onClose, onSave }) {
   const [titulo, setTitulo] = useState(initial?.titulo || "");
-  const [valorAlvo, setValorAlvo] = useState(initial ? String(initial.valorAlvo) : "");
-  const [valorAtual, setValorAtual] = useState(initial ? String(initial.valorAtual) : "0");
+  const [valorAlvo, setValorAlvo] = useState(initial ? valorParaCampo(initial.valorAlvo) : "");
+  const [valorAtual, setValorAtual] = useState(initial ? valorParaCampo(initial.valorAtual) : "0,00");
   const [categoria, setCategoria] = useState(initial?.categoria || categorias[0].key);
   const [dataLimite, setDataLimite] = useState(initial?.dataLimite || "");
   const [prioridade, setPrioridade] = useState(initial?.prioridade || "Média");
   const [error, setError] = useState("");
   const [enviando, enviar] = useEnvio();
   const submit = () => {
-    const alvo = parseFloat(String(valorAlvo).replace(",", "."));
-    const atual = parseFloat(String(valorAtual).replace(",", ".")) || 0;
+    const alvo = parseValor(valorAlvo);
+    const atual = parseValor(valorAtual) || 0;
     if (!titulo.trim()) { setError("Informe um título."); return; }
     if (!(alvo > 0)) { setError("Informe um valor alvo válido."); return; }
     if (atual < 0 || atual > alvo) { setError("O valor guardado precisa ficar entre zero e o valor alvo."); return; }
@@ -20,12 +20,12 @@ function GoalModal({ initial, categorias, onClose, onSave }) {
     <ModalShell title={initial ? "Editar meta" : "Nova meta"} onClose={onClose}>
       <Field label="Nome da meta"><input autoFocus value={titulo} onChange={(e) => setTitulo(e.target.value)} className={INPUT_CLS} /></Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Valor alvo"><input type="number" step="0.01" value={valorAlvo} onChange={(e) => setValorAlvo(e.target.value)} className={INPUT_CLS + " tabular-nums"} /></Field>
-        <Field label={initial ? "Valor guardado" : "Já guardado"}><input type="number" step="0.01" value={valorAtual} disabled={!!initial} title={initial ? "Muda só com aportes" : undefined} onChange={(e) => setValorAtual(e.target.value)} className={INPUT_CLS + " tabular-nums disabled:opacity-50"} /></Field>
+        <Field label="Valor alvo"><CampoValor valor={valorAlvo} onChange={setValorAlvo} placeholder="0,00" className={INPUT_CLS + " tabular-nums"} /></Field>
+        <Field label={initial ? "Valor guardado" : "Já guardado"}><CampoValor valor={valorAtual} disabled={!!initial} title={initial ? "Muda só com aportes" : undefined} onChange={setValorAtual} className={INPUT_CLS + " tabular-nums disabled:opacity-50"} /></Field>
       </div>
       <Field label="Categoria"><select value={categoria} onChange={(e) => setCategoria(e.target.value)} className={INPUT_CLS}>{categorias.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Data limite"><input type="date" value={dataLimite} onChange={(e) => setDataLimite(e.target.value)} className={INPUT_CLS} /></Field>
+        <Field label="Data limite"><CampoData valor={dataLimite} onChange={setDataLimite} /></Field>
         <Field label="Prioridade"><select value={prioridade} onChange={(e) => setPrioridade(e.target.value)} className={INPUT_CLS}><option>Alta</option><option>Média</option><option>Baixa</option></select></Field>
       </div>
       {error && <div className="text-xs text-[#E0847F] mb-3">{error}</div>}
@@ -43,7 +43,7 @@ function GoalRow({ meta, contas, onEdit, onDelete, onDeposit }) {
   // se a conta escolhida foi apagada, volta para a primeira conta que existe
   useEffect(() => { if (!contas.some((c) => "conta:" + c.id === origem)) setOrigem(contas[0] ? "conta:" + contas[0].id : ""); }, [contas]);
   const submit = () => {
-    const p = parseFloat(String(valor).replace(",", "."));
+    const p = parseValor(valor);
     if (!(p > 0) || !origem) return;
     enviar(async () => { if (await onDeposit(meta.id, p, origem)) setValor(""); });
   };
@@ -68,8 +68,8 @@ function GoalRow({ meta, contas, onEdit, onDelete, onDeposit }) {
         <select value={origem} onChange={(e) => setOrigem(e.target.value)} className="bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2 py-1.5 text-xs outline-none">
           {contas.map((c) => <option key={c.id} value={"conta:" + c.id}>{c.nome}</option>)}
         </select>
-        <input type="number" step="0.01" placeholder="Valor" value={valor} onChange={(e) => setValor(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()}
-               className="w-24 bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2 py-1.5 text-xs tabular-nums outline-none" />
+        <CampoValor compacto placeholder="Valor" valor={valor} onChange={setValor} onKeyDown={(e) => e.key === "Enter" && submit()}
+               className="w-28 bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2 py-1.5 text-xs tabular-nums outline-none" />
         <button onClick={submit} disabled={enviando || !origem} title={!origem ? "Cadastre uma conta para fazer aportes" : undefined} className="text-xs font-semibold rounded-lg px-2.5 py-1.5 bg-[#D4AF6A]/15 text-[#D4AF6A] disabled:opacity-50">{enviando ? "Enviando…" : "Aporte rápido"}</button>
         <button onClick={() => setShowHist((s) => !s)} className="text-xs text-[#F1E9D8]/45 ml-auto">{showHist ? "Ocultar" : "Ver"} histórico ({meta.aportes.length})</button>
       </div>

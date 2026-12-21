@@ -48,7 +48,12 @@ function fluxoMensal(transacoes, filtro) {
   const lista = filtro ? transacoes.filter(filtro) : transacoes;
   const ent = somarPorMes(lista.filter((t) => t.tipo === "income"), meses, (t) => t.data, (t) => t.valor);
   const sai = somarPorMes(lista.filter((t) => t.tipo === "expense"), meses, (t) => t.data, (t) => t.valor);
-  return meses.map((m, i) => ({ rotulo: m.rotulo, titulo: m.titulo, valores: [ent[i], sai[i]] }));
+  return meses.map((m, i) => ({ chave: m.chave, rotulo: m.rotulo, titulo: m.titulo, valores: [ent[i], sai[i]] }));
+}
+/* As n transações de maior valor da lista, no formato das dicas: [{ nome: "Padaria", valor: 13.4, cor }]. */
+function maioresTransacoes(lista, n = 4, cor) {
+  return [...lista].sort((a, b) => b.valor - a.valor).slice(0, n)
+    .map((t) => ({ nome: t.titulo, valor: t.valor, cor: cor || (t.tipo === "income" ? COR_ENTRADA : COR_SAIDA) }));
 }
 const SERIES_FLUXO = [{ nome: "Entradas", cor: COR_ENTRADA }, { nome: "Saídas", cor: COR_SAIDA }];
 /* Soma por categoria, das maiores para as menores. Depois de `limite` itens, o resto vira "Outras". */
@@ -56,10 +61,11 @@ function somarPorCategoria(transacoes, cats, limite = 5) {
   const totais = {};
   transacoes.forEach((t) => { totais[t.categoria] = (totais[t.categoria] || 0) + t.valor; });
   const itens = Object.entries(totais).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1])
-    .map(([k, v]) => ({ rotulo: (cats[k] || {}).label || k, valor: v, cor: (cats[k] || {}).color || COR_NEUTRA }));
+    .map(([k, v]) => ({ chave: k, chaves: [k], rotulo: (cats[k] || {}).label || k, valor: v, cor: (cats[k] || {}).color || COR_NEUTRA }));
   if (itens.length <= limite) return itens;
-  const resto = itens.slice(limite - 1).reduce((s, i) => s + i.valor, 0);
-  return [...itens.slice(0, limite - 1), { rotulo: "Outras", valor: resto, cor: COR_NEUTRA }];
+  const sobra = itens.slice(limite - 1);
+  const resto = sobra.reduce((s, i) => s + i.valor, 0);
+  return [...itens.slice(0, limite - 1), { chave: null, chaves: sobra.map((i) => i.chave), rotulo: "Outras", valor: resto, cor: COR_NEUTRA }];
 }
 
 /* ---------- escala e formatos ---------- */
@@ -127,10 +133,13 @@ function TabelaOculta({ titulo, cabecalho, linhas }) {
   );
 }
 /* Caixinha que aparece ao passar o mouse (ou tocar) num ponto do gráfico. */
+/* dica.detalhes (opcional): as maiores transações daquele ponto, ex.: "Padaria R$ 13,40".
+   dica.onVerMais (opcional): mostra o botão "Ver mais", que leva à tela com tudo. */
 function Dica({ dica }) {
   if (!dica) return null;
+  const interativa = !!dica.onVerMais;
   return (
-    <div className="pointer-events-none absolute z-10 rounded-lg border border-[#1E3D36] bg-[#0D1917]/95 px-3 py-2 text-xs shadow-lg whitespace-nowrap"
+    <div className={(interativa ? "" : "pointer-events-none ") + "absolute z-20 rounded-lg border border-[#1E3D36] bg-[#0D1917]/95 px-3 py-2 text-xs shadow-lg whitespace-nowrap"}
          style={{ left: dica.x, top: dica.y, transform: "translate(-50%, calc(-100% - 10px))", animation: "dicaIn .15s ease" }}>
       <div className="font-semibold mb-1 text-[#F1E9D8]">{dica.titulo}</div>
       {dica.linhas.map((l, i) => (
@@ -139,7 +148,31 @@ function Dica({ dica }) {
           <span className="flex-1">{l.nome}</span><span className="tabular-nums font-medium text-[#F1E9D8] ml-3">{l.valor}</span>
         </div>
       ))}
+      <ListaDetalhes detalhes={dica.detalhes} />
+      {interativa && <BotaoVerMais onClick={dica.onVerMais} />}
     </div>
+  );
+}
+/* Lista curta de transações dentro de uma dica: nome à esquerda, valor à direita. */
+function ListaDetalhes({ detalhes }) {
+  if (!detalhes || !detalhes.length) return null;
+  return (
+    <div className="mt-1.5 pt-1.5 border-t border-[#1E3D36] flex flex-col gap-0.5 max-w-[260px]">
+      {detalhes.map((d, i) => (
+        <div key={i} className="flex items-center gap-2 text-[#F1E9D8]/65">
+          {d.cor && <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: d.cor }} />}
+          <span className="flex-1 min-w-0 truncate">{d.nome}</span><span className="tabular-nums text-[#F1E9D8]/90 ml-3 shrink-0">{formatMoney(d.valor)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+function BotaoVerMais({ onClick, texto = "Ver mais" }) {
+  return (
+    <button type="button" onClick={(e) => { e.stopPropagation(); onClick(); }}
+            className="mt-2 w-full inline-flex items-center justify-center gap-1 rounded-md bg-[#D4AF6A]/15 text-[#D4AF6A] font-semibold px-2 py-1 hover:bg-[#D4AF6A]/25 transition">
+      {texto} <Icon name="chevronRight" className="w-3 h-3" strokeWidth={2.2} />
+    </button>
   );
 }
 /* No celular a dica abre com um toque e fecha com um toque fora do gráfico.
@@ -181,7 +214,8 @@ function Grade({ escala }) {
 }
 
 /* ---------- colunas (uma ou mais séries por grupo) ----------
-   grupos: [{ rotulo, titulo, valores: [n, ...] }]   series: [{ nome, cor }]
+   grupos: [{ rotulo, titulo, valores: [n, ...], detalhes?, onVerMais? }]   series: [{ nome, cor }]
+   detalhes e onVerMais aparecem na dica do grupo (veja Dica).
    referencia (opcional): { valor, nome } vira uma linha tracejada, ex.: o teto do orçamento. */
 function GraficoColunas({ grupos, series, altura = 150, referencia, formatar = formatMoney, vazio, titulo = "Gráfico" }) {
   const montado = useMontado();
@@ -198,7 +232,7 @@ function GraficoColunas({ grupos, series, altura = 150, referencia, formatar = f
     const topo = (1 - Math.max(...g.valores) / escala.max) * altura;
     const linhas = series.map((s, j) => ({ nome: s.nome, cor: s.cor, valor: formatar(g.valores[j]) }));
     if (referencia) linhas.push({ nome: referencia.nome, valor: formatar(referencia.valor) });
-    setDica({ ...posicaoDica(caixa.current, e.clientX, Math.max(28, topo)), titulo: g.titulo || g.rotulo, linhas });
+    setDica({ ...posicaoDica(caixa.current, e.clientX, Math.max(28, topo)), titulo: g.titulo || g.rotulo, linhas, detalhes: g.detalhes, onVerMais: g.onVerMais });
   };
   return (
     <div className="min-w-0">
@@ -295,23 +329,41 @@ function GraficoLinha({ pontos, cor = COR_OURO, altura = 150, formatar = formatM
 }
 
 /* ---------- barras horizontais com o valor escrito ----------
-   itens: [{ rotulo, valor, cor, detalhe }]. Valor negativo usa o tamanho absoluto. */
+   itens: [{ rotulo, valor, cor, detalhe, detalhes?, onVerMais? }]. Valor negativo usa o tamanho absoluto.
+   Com detalhes, passar o mouse (ou tocar) numa barra abre uma dica com essas transações
+   e, com onVerMais, o botão "Ver mais". */
 function BarrasHorizontais({ itens, formatar = formatMoney, vazio, titulo = "Gráfico" }) {
   const montado = useMontado();
+  const caixa = useRef(null);
+  const [ativo, setAtivo] = useState(null);
+  const saida = useSaidaDoGrafico(caixa, ativo !== null, () => setAtivo(null));
   itens = itens.filter((i) => Number.isFinite(i.valor));
   const maior = Math.max(0, ...itens.map((i) => Math.abs(i.valor)));
   if (!itens.length || !(maior > 0)) return <SemDados texto={vazio} />;
   return (
-    <div className="flex flex-col gap-3" role="img" aria-label={titulo}>
+    <div ref={caixa} className="flex flex-col gap-3" role="img" aria-label={titulo} {...saida}>
       {itens.map((it, i) => (
-        <div key={it.rotulo + i} className="min-w-0">
+        <div key={it.rotulo + i} className={"relative min-w-0" + (it.detalhes ? " cursor-pointer" : "")}
+             onMouseEnter={it.detalhes ? () => setAtivo(i) : undefined} onMouseLeave={it.detalhes ? () => setAtivo(null) : undefined}
+             onClick={it.detalhes ? () => setAtivo(i) : undefined}>
           <div className="flex items-center justify-between text-xs mb-1.5 gap-3">
             <span className="flex items-center gap-1.5 min-w-0 text-[#F1E9D8]/75"><span className="w-2 h-2 rounded-full shrink-0" style={{ background: it.cor }} /><span className="truncate">{it.rotulo}</span></span>
             <span className="tabular-nums font-medium shrink-0">{formatar(it.valor)}{it.detalhe && <span className="text-[#F1E9D8]/40 font-normal"> · {it.detalhe}</span>}</span>
           </div>
           <div className="h-2 rounded-full overflow-hidden" style={{ background: COR_TRILHO }}>
-            <div className="h-full" style={{ width: montado ? Math.max(1, (Math.abs(it.valor) / maior) * 100) + "%" : "0%", background: it.cor, borderRadius: "0 4px 4px 0", transition: `width .8s ${SUAVE} ${i * 70}ms` }} />
+            <div className="h-full" style={{ width: montado ? Math.max(1, (Math.abs(it.valor) / maior) * 100) + "%" : "0%", background: it.cor, borderRadius: "0 4px 4px 0", transition: `width .8s ${SUAVE} ${i * 70}ms`, filter: ativo === i ? "brightness(1.2)" : undefined }} />
           </div>
+          {ativo === i && it.detalhes && (
+            /* o pt-1.5 é uma "ponte" invisível: o mouse desce da barra até a dica sem fechá-la */
+            <div className="absolute left-0 top-full z-20 pt-1.5" style={{ animation: "dicaIn .15s ease" }}>
+              <div className="rounded-lg border border-[#1E3D36] bg-[#0D1917]/95 px-3 py-2 text-xs shadow-lg min-w-[200px]">
+                <div className="font-semibold text-[#F1E9D8] flex justify-between gap-3"><span>{it.rotulo}</span><span className="tabular-nums">{formatar(it.valor)}</span></div>
+                <ListaDetalhes detalhes={it.detalhes} />
+                {it.restantes > 0 && <div className="text-[#F1E9D8]/40 mt-1">+ {it.restantes} {it.restantes === 1 ? "outra" : "outras"}</div>}
+                {it.onVerMais && <BotaoVerMais onClick={it.onVerMais} />}
+              </div>
+            </div>
+          )}
         </div>
       ))}
       <TabelaOculta titulo={titulo} cabecalho={["Item", "Valor"]} linhas={itens.map((it) => [it.rotulo, formatar(it.valor)])} />

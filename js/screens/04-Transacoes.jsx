@@ -8,10 +8,18 @@ function resultadoAcumulado(lista, periodo) {
   if (!lista.length) return [];
   const datas = lista.map((t) => new Date(t.data + "T00:00:00"));
   const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
-  let inicio;
-  if (periodo === "tudo") inicio = new Date(Math.min(...datas));
-  else { inicio = new Date(hoje); inicio.setDate(inicio.getDate() - Number(periodo)); }
-  const fim = new Date(Math.max(hoje.getTime(), ...datas.map((d) => d.getTime())));
+  let inicio, fim;
+  const mes = mesDoPeriodo(periodo);
+  if (mes) {
+    // um mês só: do dia 1 até o último dia (ou até hoje, se for o mês atual)
+    inicio = new Date(mes.ano, mes.mes - 1, 1);
+    const ultimoDia = new Date(mes.ano, mes.mes, 0);
+    fim = ultimoDia < hoje ? ultimoDia : new Date(Math.max(hoje.getTime(), ...datas.map((d) => d.getTime())));
+  } else {
+    if (periodo === "tudo") inicio = new Date(Math.min(...datas));
+    else { inicio = new Date(hoje); inicio.setDate(inicio.getDate() - Number(periodo)); }
+    fim = new Date(Math.max(hoje.getTime(), ...datas.map((d) => d.getTime())));
+  }
   const dias = diasEntre(inicio, fim);
   const meses = (fim.getFullYear() - inicio.getFullYear()) * 12 + fim.getMonth() - inicio.getMonth();
   const anosDiferentes = fim.getFullYear() !== inicio.getFullYear();
@@ -37,12 +45,22 @@ function resultadoAcumulado(lista, periodo) {
   let acumulado = 0;
   return baldes.map((b, i) => { acumulado += somas[i]; return { ...b, valor: Math.round(acumulado * 100) / 100 }; });
 }
+/* periodo pode ser um número de dias, "tudo" ou um mês: "mes:2026-12". */
+function mesDoPeriodo(periodo) {
+  const m = /^mes:(\d{4})-(\d{2})$/.exec(periodo || "");
+  return m ? { chave: m[1] + "-" + m[2], ano: Number(m[1]), mes: Number(m[2]) } : null;
+}
 function todayISOde(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
-function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransacao, onUpdateTransacao, onDeleteTransacao }) {
-  const [periodo, setPeriodo] = useState("30");
-  const [fOrigem, setFOrigem] = useState("todas");
-  const [fTipo, setFTipo] = useState("todas");
-  const [fCategoria, setFCategoria] = useState("todas");
+/* filtroInicial (opcional) chega quando se vem de outra tela, ex.: clicar em "Saídas" na Visão geral
+   abre aqui com { tipo: "expense", periodo: "mes:2026-12" }. */
+function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransacao, onUpdateTransacao, onDeleteTransacao, filtroInicial }) {
+  const fi = filtroInicial || {};
+  const [periodo, setPeriodo] = useState(fi.periodo || "30");
+  const [fOrigem, setFOrigem] = useState(fi.origem || "todas");
+  const [fTipo, setFTipo] = useState(fi.tipo || "todas");
+  const [fCategoria, setFCategoria] = useState(fi.categoria || "todas");
+  const mesAtual = "mes:" + chaveMes(new Date());
+  const mesFiltro = mesDoPeriodo(periodo);
   const [modal, setModal] = useState(null);
   const cats = catMap(categorias);
   const originName = (t) => { const list = t.origemTipo === "conta" ? contas : cartoes; const item = list.find((x) => x.id === t.origemId); return item ? item.nome : "—"; };
@@ -50,7 +68,8 @@ function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransa
     const cutoff = new Date(); cutoff.setHours(0, 0, 0, 0); cutoff.setDate(cutoff.getDate() - Number(periodo));
     return transacoes.filter((t) => {
       const d = new Date(t.data + "T00:00:00");
-      if (periodo !== "tudo" && d < cutoff) return false;
+      if (mesFiltro) { if (t.data.slice(0, 7) !== mesFiltro.chave) return false; }
+      else if (periodo !== "tudo" && d < cutoff) return false;
       if (fOrigem !== "todas" && t.origemTipo + ":" + t.origemId !== fOrigem) return false;
       if (fTipo !== "todas" && t.tipo !== fTipo) return false;
       if (fCategoria !== "todas" && t.categoria !== fCategoria) return false;
@@ -62,13 +81,22 @@ function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransa
     const saidas = filtered.filter((t) => t.tipo === "expense").reduce((s, t) => s + t.valor, 0);
     // mostra as categorias de saída; se o filtro só tem entradas, mostra as de entrada
     const tipoCat = fTipo === "income" || (saidas === 0 && entradas > 0) ? "income" : "expense";
-    return { entradas, saidas, tipoCat, pontos: resultadoAcumulado(filtered, periodo), categorias: somarPorCategoria(filtered.filter((t) => t.tipo === tipoCat), cats) };
-  }, [filtered, periodo, fTipo, categorias]);
+    const doTipo = filtered.filter((t) => t.tipo === tipoCat);
+    // ao passar o mouse numa categoria aparecem as maiores transações dela; "Ver mais" filtra a lista abaixo
+    const porCategoria = somarPorCategoria(doTipo, cats).map((it) => {
+      const lista = doTipo.filter((t) => it.chaves.includes(t.categoria));
+      return { ...it, detalhes: maioresTransacoes(lista, 4, it.cor), restantes: Math.max(0, lista.length - 4),
+               onVerMais: it.chave && fCategoria !== it.chave ? () => { setFTipo(tipoCat); setFCategoria(it.chave); } : undefined };
+    });
+    return { entradas, saidas, tipoCat, pontos: resultadoAcumulado(filtered, periodo), categorias: porCategoria };
+  }, [filtered, periodo, fTipo, fCategoria, categorias]);
   return (
     <div className="flex flex-col gap-5">
       <div className="rounded-2xl border border-[#1E3D36] bg-[#12241F] p-4 flex flex-wrap items-center gap-2">
         <select value={periodo} onChange={(e) => setPeriodo(e.target.value)} className="bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2.5 py-2 text-sm outline-none">
           <option value="7">Últimos 7 dias</option><option value="15">Últimos 15 dias</option><option value="30">Últimos 30 dias</option><option value="60">Últimos 60 dias</option><option value="90">Últimos 90 dias</option><option value="365">Último ano</option><option value="tudo">Todo o período</option>
+          <option value={mesAtual}>Este mês ({monthLabel()})</option>
+          {mesFiltro && periodo !== mesAtual && <option value={periodo}>{nomeMes(new Date(mesFiltro.ano, mesFiltro.mes - 1, 1))}</option>}
         </select>
         <select value={fOrigem} onChange={(e) => setFOrigem(e.target.value)} className="bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2.5 py-2 text-sm outline-none">
           <option value="todas">Todas as origens</option>
@@ -114,7 +142,7 @@ function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransa
             </div>
           );
         })}
-        {filtered.length === 0 && <div className="p-5 text-sm text-[#F1E9D8]/40">Nenhuma transação no período selecionado.{transacoes.length > 0 && periodo !== "tudo" ? " Escolha \"Todo o período\" para ver as mais antigas." : ""}</div>}
+        {filtered.length === 0 && <div className="p-5 text-sm text-[#F1E9D8]/40">Nenhuma transação com esses filtros.{transacoes.length > 0 && periodo !== "tudo" ? " Escolha \"Todo o período\" para ver as mais antigas." : ""}</div>}
       </div>
       {modal && <TransactionModal initial={modal === "new" ? null : modal} contas={contas} cartoes={cartoes} categorias={categorias} onClose={() => setModal(null)}
         onSave={async (data) => { const ok = modal === "new" ? await onAddTransacao(data) : await onUpdateTransacao(modal, data); if (ok) setModal(null); }} />}

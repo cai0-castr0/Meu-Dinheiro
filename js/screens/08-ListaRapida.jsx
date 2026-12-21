@@ -17,6 +17,23 @@ function FinalizeQuickListModal({ total, contas, cartoes, categorias, onClose, o
     </ModalShell>
   );
 }
+/* Preço de um item da lista. O campo guarda o texto como foi digitado ("13,40")
+   e manda para o banco o número já convertido (13.4), ou null se ficar vazio. */
+function PrecoItem({ valorReal, onChange }) {
+  const [texto, setTexto] = useState(valorParaCampo(valorReal));
+  useEffect(() => {
+    const atual = parseValor(texto);
+    const novo = valorReal === null || valorReal === undefined || valorReal === "" ? NaN : Number(valorReal);
+    if (!(Number.isNaN(atual) && Number.isNaN(novo)) && atual !== novo) setTexto(valorParaCampo(valorReal));
+  }, [valorReal]);
+  const mudar = (t) => {
+    setTexto(t);
+    const v = parseValor(t);
+    onChange(t.trim() === "" ? null : Number.isFinite(v) ? v : null);
+  };
+  return <CampoValor compacto placeholder="0,00" valor={texto} onChange={mudar}
+                     className="w-28 bg-[#0D1917] border border-[#1E3D36] rounded-lg pl-7 pr-2 py-1.5 text-sm tabular-nums outline-none" />;
+}
 function ComprasRapidasScreen({ comprasRapidas, contas, cartoes, categorias, onAddQuick, onUpdateQuickValor, onToggleQuick, onRemoveQuick, onFinalize }) {
   const [nome, setNome] = useState("");
   const [qtd, setQtd] = useState("1");
@@ -60,9 +77,8 @@ function ComprasRapidasScreen({ comprasRapidas, contas, cartoes, categorias, onA
             </button>
             <div className={"flex-1 text-sm" + (it.marcado ? " line-through" : "")}>{it.nome} <span className="text-[#F1E9D8]/40">×{it.quantidade}</span></div>
             <div className="relative">
-              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-[#F1E9D8]/40">R$</span>
-              <input type="number" step="0.01" placeholder="0,00" value={it.valorReal ?? ""} onChange={(e) => onUpdateQuickValor(it.id, e.target.value === "" ? null : e.target.value)}
-                     className="w-24 bg-[#0D1917] border border-[#1E3D36] rounded-lg pl-7 pr-2 py-1.5 text-sm tabular-nums outline-none" />
+              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-[#F1E9D8]/40 z-[1] pointer-events-none">R$</span>
+              <PrecoItem valorReal={it.valorReal} onChange={(v) => onUpdateQuickValor(it.id, v)} />
             </div>
             <button onClick={() => onRemoveQuick(it.id)} aria-label="Remover item" className="text-[#F1E9D8]/30 hover:text-[#E0847F] transition p-1"><Icon name="x" className="w-4 h-4" /></button>
           </div>

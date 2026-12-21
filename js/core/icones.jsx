@@ -18,6 +18,9 @@ const ICONS = {
   flag: <><path d="M6 3v18"/><path d="M6 4h11l-2.5 4L17 12H6"/></>,
   download: <><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M4 19h16"/></>,
   upload: <><path d="M12 20V8"/><path d="M7 12l5-5 5 5"/><path d="M4 19h16"/></>,
+  calendar: <><rect x="3.5" y="5" width="17" height="15.5" rx="2.2"/><path d="M3.5 10h17"/><path d="M8 3v4M16 3v4"/></>,
+  chevronRight: <polyline points="9 5.5 15.5 12 9 18.5"/>,
+  chevronDown: <polyline points="5.5 9 12 15.5 18.5 9"/>,
   trash: <><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></>,
 };
 function Icon({ name, className = "w-5 h-5", strokeWidth = 1.75 }) {

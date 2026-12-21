@@ -5,8 +5,8 @@ function CategoriaRow({ categoria, gasto, onSave }) {
   const pct = categoria.limiteMensal > 0 ? (gasto / categoria.limiteMensal) * 100 : 0;
   const over = pct >= 100;
   const color = over ? "#E0847F" : pct >= 80 ? "#E0A75E" : categoria.color;
-  const start = () => { setInput(String(categoria.limiteMensal)); setEditing(true); };
-  const save = () => { const p = parseFloat(String(input).replace(",", ".")); if (p >= 0) onSave(categoria.key, p); setEditing(false); };
+  const start = () => { setInput(valorParaCampo(categoria.limiteMensal)); setEditing(true); };
+  const save = () => { const p = parseValor(input); if (p >= 0) onSave(categoria.key, p); setEditing(false); };
   return (
     <div className="p-5">
       <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
@@ -16,8 +16,8 @@ function CategoriaRow({ categoria, gasto, onSave }) {
           <span className="text-[#F1E9D8]/40">de</span>
           {editing ? (
             <span className="flex items-center gap-1">
-              <input autoFocus type="number" step="0.01" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()}
-                     className="w-24 bg-[#0D1917] border border-[#D4AF6A]/50 rounded-lg px-2 py-1 text-sm tabular-nums outline-none" />
+              <CampoValor autoFocus compacto valor={input} onChange={setInput} onKeyDown={(e) => e.key === "Enter" && save()}
+                     className="w-28 bg-[#0D1917] border border-[#D4AF6A]/50 rounded-lg px-2 py-1 text-sm tabular-nums outline-none" />
               <button onClick={save} className="text-[#7FBFA0] p-1"><Icon name="check" className="w-4 h-4" /></button>
               <button onClick={() => setEditing(false)} className="text-[#F1E9D8]/50 p-1"><Icon name="x" className="w-4 h-4" /></button>
             </span>

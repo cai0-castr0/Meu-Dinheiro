@@ -23,3 +23,6 @@ input, select{ color-scheme:dark; }
 .titulo-anim{ animation: tituloIn .35s cubic-bezier(.22,1,.36,1) both; }
 .marcador-aba{ transition: top .35s cubic-bezier(.22,1,.36,1), height .35s cubic-bezier(.22,1,.36,1); }
 @media (prefers-reduced-motion: reduce){ *, *::before, *::after{ animation-delay:0s !important; transition-delay:0s !important; } }
+/* O bloco sob o mouse fica por cima dos vizinhos, para a dica de um gráfico nunca ficar escondida atrás do bloco seguinte. */
+.tela-anim > * > *:not(.fixed){ position:relative; }
+.tela-anim > * > *:not(.fixed):hover, .tela-anim > * > *:not(.fixed):focus-within{ z-index:5; }

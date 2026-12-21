@@ -1,15 +1,15 @@
 /* ================= Tela 3: Cartões de crédito ================= */
 function CardModal({ initial, onClose, onSave }) {
   const [nome, setNome] = useState(initial?.nome || "");
-  const [limiteTotal, setLimiteTotal] = useState(initial ? String(initial.limiteTotal) : "");
-  const [limiteUsado, setLimiteUsado] = useState(initial ? String(initial.limiteUsado) : "0");
+  const [limiteTotal, setLimiteTotal] = useState(initial ? valorParaCampo(initial.limiteTotal) : "");
+  const [limiteUsado, setLimiteUsado] = useState(initial ? valorParaCampo(initial.limiteUsado) : "0,00");
   const [fechamento, setFechamento] = useState(initial ? String(initial.fechamento) : "5");
   const [vencimento, setVencimento] = useState(initial ? String(initial.vencimento) : "15");
   const [error, setError] = useState("");
   const [enviando, enviar] = useEnvio();
   const submit = () => {
-    const lt = parseFloat(String(limiteTotal).replace(",", "."));
-    const lu = parseFloat(String(limiteUsado).replace(",", ".")) || 0;
+    const lt = parseValor(limiteTotal);
+    const lu = parseValor(limiteUsado) || 0;
     if (!nome.trim()) { setError("Informe o nome do cartão."); return; }
     if (!(lt > 0)) { setError("Informe um limite total válido."); return; }
     if (lu < 0 || lu > lt) { setError("O limite utilizado precisa ficar entre zero e o limite total."); return; }
@@ -21,8 +21,8 @@ function CardModal({ initial, onClose, onSave }) {
     <ModalShell title={initial ? "Editar cartão" : "Novo cartão"} onClose={onClose}>
       <Field label="Nome do cartão"><input autoFocus value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex: Nubank Ultravioleta" className={INPUT_CLS} /></Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Limite total"><input type="number" step="0.01" value={limiteTotal} onChange={(e) => setLimiteTotal(e.target.value)} className={INPUT_CLS + " tabular-nums"} /></Field>
-        <Field label="Limite utilizado"><input type="number" step="0.01" value={limiteUsado} onChange={(e) => setLimiteUsado(e.target.value)} className={INPUT_CLS + " tabular-nums"} /></Field>
+        <Field label="Limite total"><CampoValor valor={limiteTotal} onChange={setLimiteTotal} placeholder="0,00" className={INPUT_CLS + " tabular-nums"} /></Field>
+        <Field label="Limite utilizado"><CampoValor valor={limiteUsado} onChange={setLimiteUsado} className={INPUT_CLS + " tabular-nums"} /></Field>
       </div>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Dia de fechamento"><input type="number" min="1" max="31" value={fechamento} onChange={(e) => setFechamento(e.target.value)} className={INPUT_CLS} /></Field>

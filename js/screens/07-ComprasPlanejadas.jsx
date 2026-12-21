@@ -2,13 +2,13 @@
 function PlannedItemModal({ initial, categorias, onClose, onSave }) {
   const [nome, setNome] = useState(initial?.nome || "");
   const [categoria, setCategoria] = useState(initial?.categoria || categorias[0].key);
-  const [valorEstimado, setValorEstimado] = useState(initial && initial.valorEstimado != null ? String(initial.valorEstimado) : "");
+  const [valorEstimado, setValorEstimado] = useState(initial && initial.valorEstimado != null ? valorParaCampo(initial.valorEstimado) : "");
   const [dataDesejada, setDataDesejada] = useState(initial?.dataDesejada || todayISO());
   const [prioridade, setPrioridade] = useState(initial?.prioridade || "Média");
   const [error, setError] = useState("");
   const [enviando, enviar] = useEnvio();
   const submit = () => {
-    const v = parseFloat(String(valorEstimado).replace(",", "."));
+    const v = parseValor(valorEstimado);
     if (!nome.trim()) { setError("Informe o nome do item."); return; }
     if (!(v > 0)) { setError("Informe um valor estimado válido."); return; }
     enviar(() => onSave({ id: initial?.id, nome: nome.trim(), categoria, valorEstimado: v, dataDesejada, prioridade, comprado: initial?.comprado || false }));
@@ -18,10 +18,10 @@ function PlannedItemModal({ initial, categorias, onClose, onSave }) {
       <Field label="Nome do item"><input autoFocus value={nome} onChange={(e) => setNome(e.target.value)} className={INPUT_CLS} /></Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Categoria"><select value={categoria} onChange={(e) => setCategoria(e.target.value)} className={INPUT_CLS}>{categorias.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></Field>
-        <Field label="Valor estimado"><input type="number" step="0.01" value={valorEstimado} onChange={(e) => setValorEstimado(e.target.value)} className={INPUT_CLS + " tabular-nums"} /></Field>
+        <Field label="Valor estimado"><CampoValor valor={valorEstimado} onChange={setValorEstimado} placeholder="0,00" className={INPUT_CLS + " tabular-nums"} /></Field>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Data desejada"><input type="date" value={dataDesejada} onChange={(e) => setDataDesejada(e.target.value)} className={INPUT_CLS} /></Field>
+        <Field label="Data desejada"><CampoData valor={dataDesejada} onChange={setDataDesejada} /></Field>
         <Field label="Prioridade"><select value={prioridade} onChange={(e) => setPrioridade(e.target.value)} className={INPUT_CLS}><option>Alta</option><option>Média</option><option>Baixa</option></select></Field>
       </div>
       {error && <div className="text-xs text-[#E0847F] mb-3">{error}</div>}
