@@ -105,7 +105,7 @@ def _registrar_no_terminal(formato, *args):
 def atender(metodo, caminho, corpo, registrar=_registrar_no_terminal):
     """Executa uma rota da API com o corpo já lido (um dict). Devolve (status, resposta).
 
-    Fica separado do servidor HTTP para os testes (testes/) chamarem a API direto."""
+    Fica separado do servidor HTTP para os testes (tests/) chamarem a API direto."""
     rota = _achar_rota(metodo, caminho)
     if rota is None:
         return 404, {"erro": "Rota não encontrada."}

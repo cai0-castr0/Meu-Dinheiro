@@ -17,9 +17,9 @@ Problemas encontrados durante o teste e já corrigidos: **5** (lista no fim).
 ## Como rodar
 
 ```
-py -m unittest discover -s testes -v       # só precisa do Python
-node testes/paridade-demo.mjs 4000 [semente] [--detalhes]
-npm i playwright-core && node testes/e2e-navegador.mjs
+py -m unittest discover -s tests -v       # só precisa do Python
+node tests/paridade-demo.mjs 4000 [semente] [--detalhes]
+npm i playwright-core && node tests/e2e-navegador.mjs
 ```
 
 O teste no navegador procura o Chrome instalado (variável `CHROME` para outro caminho).
@@ -34,7 +34,7 @@ como o navegador faria.
 
 **Proteções**
 - Arquivos privados não saem: `/dados/meu-dinheiro.db`, `/backend/*.py`, `/servidor.py`,
-  `/README.md`, `/.git/config`, `/testes/...` e variações com `../`, `%2e%2e`, `..%2f` e `%00`
+  `/README.md`, `/.git/config`, `/tests/...` e variações com `../`, `%2e%2e`, `..%2f` e `%00`
   respondem 404; `/js/` não lista a pasta.
 - `Host` diferente de localhost → 421; `Origin` de outro site (ou `null`) → 403.
 - Corpo que não é JSON (415), JSON inválido, `NaN`, lista no lugar de objeto, bytes que não
@@ -134,4 +134,4 @@ Também confirmado na documentação da Pluggy: a ordem das categorias que o map
   (`dados/pluggy.json`), que ficam só no seu computador. O teste usa uma Pluggy falsa com
   respostas no formato da documentação oficial.
 - No Windows, os testes do servidor só usam a biblioteca padrão e devem rodar igual com
-  `py -m unittest discover -s testes -v`.
+  `py -m unittest discover -s tests -v`.

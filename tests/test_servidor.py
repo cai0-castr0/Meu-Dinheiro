@@ -2,7 +2,7 @@
 
 Roda num banco temporário: o seu dados/meu-dinheiro.db nunca é tocado.
 
-    py -m unittest discover -s testes -v
+    py -m unittest discover -s tests -v
 
 Cobre: proteções do servidor, regras de negócio de cada tela, concorrência
 (muitos pedidos ao mesmo tempo), volume grande de dados e a sincronização com
@@ -73,7 +73,7 @@ class Protecoes(unittest.TestCase):
     def test_arquivos_privados_nao_sao_servidos(self):
         for caminho in ["/dados/meu-dinheiro.db", "/backend/banco.py", "/servidor.py", "/backend/esquema.sql",
                         "/../servidor.py", "/js/../backend/banco.py", "/js/%2e%2e/backend/banco.py",
-                        "/css/..%2f..%2fservidor.py", "/js/%00", "/README.md", "/.git/config", "/js/", "/testes/ambiente.py"]:
+                        "/css/..%2f..%2fservidor.py", "/js/%00", "/README.md", "/.git/config", "/js/", "/tests/ambiente.py"]:
             with self.subTest(caminho=caminho):
                 self.assertEqual(pedir("GET", caminho)[0], 404)
 
@@ -97,8 +97,17 @@ class Protecoes(unittest.TestCase):
         self.assertEqual(pedir("POST", "/api/contas", bruto=b'{"nome":"x","saldo":NaN}', cabecalhos={"Content-Type": "application/json"})[0], 400)
         self.assertEqual(pedir("POST", "/api/contas", bruto=b"[1,2]", cabecalhos={"Content-Type": "application/json"})[0], 400)
         self.assertEqual(pedir("POST", "/api/contas", bruto=b"\xff\xfe", cabecalhos={"Content-Type": "application/json"})[0], 400)
-        grande = json.dumps({"nome": "x" * 1_100_000}).encode()
-        self.assertEqual(pedir("POST", "/api/contas", bruto=grande, cabecalhos={"Content-Type": "application/json"})[0], 413)
+        # Corpo acima de 1 MB: o servidor recusa só pelo Content-Length, sem ler o corpo. Por isso o
+        # pedido manda só os cabeçalhos (mandar 1,1 MB de verdade dava "broken pipe" de vez em quando,
+        # porque o servidor responde 413 e fecha a conexão antes de o cliente terminar de enviar).
+        con = HTTPConnection("127.0.0.1", PORTA, timeout=30)
+        con.putrequest("POST", "/api/contas", skip_host=True)
+        con.putheader("Host", f"localhost:{PORTA}")
+        con.putheader("Content-Type", "application/json")
+        con.putheader("Content-Length", "1100000")
+        con.endheaders()
+        self.assertEqual(con.getresponse().status, 413)
+        con.close()
 
     def test_metodos_e_rotas(self):
         self.assertEqual(pedir("HEAD", "/")[0], 405)

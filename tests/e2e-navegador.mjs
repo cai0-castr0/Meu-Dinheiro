@@ -2,7 +2,7 @@
 // clica pelas 8 telas e faz as ações principais, no modo pessoal (servidor Python)
 // e no modo demonstração (como no GitHub Pages: só arquivos, sem servidor).
 //
-// Uso:  npm i playwright-core   e depois   node testes/e2e-navegador.mjs
+// Uso:  npm i playwright-core   e depois   node tests/e2e-navegador.mjs
 // Variáveis: CHROME=caminho do Chrome; LIBS=pasta node_modules com react, react-dom e
 // @babel/standalone (sem internet, o teste serve essas bibliotecas localmente).
 import { spawn } from "node:child_process";
@@ -81,7 +81,7 @@ async function novaTransacao(pagina, titulo, valor) {
 const navegador = await chromium.launch({ executablePath: CHROME, args: ["--host-resolver-rules=MAP caio-demo.github.io 127.0.0.1:8098"] });
 
 // ------------------------------------------------------------------ modo pessoal
-const servidor = await subir(PYTHON, [path.join("testes", "servidor_teste.py"), "8099"], "pronto");
+const servidor = await subir(PYTHON, [path.join("tests", "servidor_teste.py"), "8099"], "pronto");
 await passo("Modo pessoal: abre sem erros e percorre as 8 telas", async () => {
   const ctx = await navegador.newContext();
   const { pagina, erros } = await prepararPagina(ctx);

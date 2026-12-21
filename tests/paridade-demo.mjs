@@ -3,7 +3,7 @@
 // pedidos aleatórios (válidos e inválidos) nos dois, a partir do mesmo banco, e
 // confere depois de cada um se a resposta e o estado completo são iguais.
 //
-// Uso (precisa de Node 18+ e Python 3):  node testes/paridade-demo.mjs [pedidos] [semente]
+// Uso (precisa de Node 18+ e Python 3):  node tests/paridade-demo.mjs [pedidos] [semente]
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";

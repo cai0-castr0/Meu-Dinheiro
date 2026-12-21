@@ -7,7 +7,7 @@
    - Os dados são fictícios e ficam só neste navegador (localStorage). Nada é enviado
      para lugar nenhum: a demonstração não tem servidor.
    - A sincronização com os bancos usa um "Banco Exemplo" inventado.
-   - As mensagens de erro são as mesmas do servidor. testes/paridade-demo.mjs roda
+   - As mensagens de erro são as mesmas do servidor. tests/paridade-demo.mjs roda
      milhares de operações aleatórias nos dois e confere se o resultado é igual. */
 
 const MODO_DEMO = (() => {

@@ -1,6 +1,6 @@
 """Sobe o servidor do Meu Dinheiro num banco temporário (usado pelo teste no navegador).
 
-    py testes/servidor_teste.py 8099
+    py tests/servidor_teste.py 8099
 """
 import sys
 

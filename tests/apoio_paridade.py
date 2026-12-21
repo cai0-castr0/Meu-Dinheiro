@@ -1,4 +1,4 @@
-"""Ponte usada por testes/paridade-demo.mjs: recebe pedidos da API, um por linha
+"""Ponte usada por tests/paridade-demo.mjs: recebe pedidos da API, um por linha
 (JSON {"metodo", "caminho", "corpo"}), executa no backend Python de verdade e
 responde uma linha JSON {"status", "corpo"}.
 
