@@ -101,7 +101,7 @@ Mostrar a recrutadores de **full stack, back-end e dados júnior** um projeto re
 - **D.** Camada analítica (ETL, data warehouse, dashboard) alimentada por dados fictícios.
 - **E.** Documentação de portfólio (README, diagramas, decisões técnicas).
 
-> Respostas do Caio (seção 9): **só a demo no navegador**, sem Render. Então o item B fica "API v2 em FastAPI com PostgreSQL e autenticação, rodando local e no Docker", e o C fica "demo do Pages mantida, agora sobre o mesmo esquema SQL (SQLite em WebAssembly)".
+> Respostas do Caio (seção 9): **demo no navegador** como principal. A API com login e visitante é obrigatória como código (roda no `docker compose up`); hospedá-la no Render + Neon fica opcional, só se o Caio decidir (Fase 5B).
 
 ## 5. Decisões de arquitetura (propostas, confirmar comigo)
 
@@ -115,8 +115,8 @@ Mostrar a recrutadores de **full stack, back-end e dados júnior** um projeto re
   - *Fase 0:* continua necessário (o saldo é coluna mutável).
 - **D6. Build do front (Vite):** opcional, só se a Fase 0 mostrar que não há build e a Fase 6 pedir.
   - *Fase 0:* não há build. Sem Node no PC do Caio, a proposta é **não** adotar Vite; na Fase 6 o CI valida o front (Babel/Playwright) sem exigir Node localmente.
-- **D8. Hospedagem 100% gratuita e sem cartão:** front no GitHub Pages; demo principal rodando **inteira no navegador** (SQLite em WebAssembly, sem servidor); demo opcional com a API real no plano gratuito do Render com PostgreSQL no Neon. Ver Fase 5.
-  - *Caio:* **só a demo no navegador.** Render e Neon ficam fora.
+- **D8. Hospedagem 100% gratuita e sem cartão:** front no GitHub Pages; demo principal rodando **inteira no navegador** (SQLite em WebAssembly, sem servidor); demo opcional com a API real no plano gratuito do Render com PostgreSQL no Neon. Login e visitante existem só na API. Ver Fase 5.
+  - *Caio:* demo principal no navegador; hospedar a API só se ele decidir.
 - **D7. Modo de execução por configuração:** `MODO=local` (usuário único, sem login, uso pessoal) e `MODO=demo` (multiusuário, visitante, limites).
 
 ## 6. Fases
@@ -174,18 +174,26 @@ Corrige o que corrompe saldo ou derruba a tela, antes de qualquer migração (de
 
 **Pronto quando:** a suíte inteira passa na API nova, o Swagger está no ar e o uso pessoal local funciona com ela.
 
-### Fase 5: Modo demo online (autenticação, visitante e deploy)
-- [ ] Multiusuário: `usuario_id` em todas as tabelas, autenticação com JWT e senha com argon2 ou bcrypt.
-- [ ] Botão **"Entrar como visitante"**: cria um usuário temporário já com dados do `seed`, que expira em 24 horas, com tarefa de limpeza.
+### Fase 5: Demos online (navegador e API opcional)
+A demo do Pages roda **inteira no navegador**, então ela **não tem login nem "visitante"**: o recrutador abre o link e já cai no painel com os dados fictícios. Login e multiusuário pertencem **só à API** (5B) e são demonstrados no Docker local ou na demo opcional com servidor.
+
+**5A. Demo no navegador (obrigatória, sem login)**
+- [ ] Adaptador do front que roda o banco **no navegador** (SQLite em WebAssembly, como `sqlite-wasm` ou `sql.js`), carregado com o `seed` e usando o mesmo esquema SQL da API. Custo zero, sem cold start, sem cartão, e cada visitante tem o próprio banco isolado.
+- [ ] Botão "Restaurar dados de exemplo" na demo, para quem quiser recomeçar.
+- [ ] Aviso visível de que é uma demo com dados fictícios, salvos apenas no navegador do visitante.
+
+**5B. API com autenticação (código obrigatório; hospedagem opcional)**
+- [ ] Multiusuário: `usuario_id` em todas as tabelas, autenticação com JWT e senha com argon2 ou bcrypt. Fica ligado só com `MODO=demo`; no `MODO=local` continua usuário único e sem login.
+- [ ] Endpoint e botão **"Entrar como visitante"** (só na API): cria um usuário temporário já com dados do `seed`, que expira em 24 horas, com tarefa de limpeza.
 - [ ] Rate limiting, limite de corpo, CORS restrito ao domínio do Pages, cabeçalhos de segurança.
-- [ ] **Demo principal, sem servidor:** novo adaptador do front que roda o banco **no navegador** (SQLite em WebAssembly, como `sqlite-wasm` ou `sql.js`), carregado com o `seed` e usando o mesmo esquema SQL da API. Custo zero, sem cold start, sem cartão, e cada visitante tem o próprio banco isolado.
-- [ ] ~~**Demo opcional com API real:** deploy da API FastAPI no plano gratuito do **Render** (sem cartão) com PostgreSQL no **Neon**.~~ *Fora: Caio escolheu só a demo no navegador.*
-- [ ] ~~Tratar as limitações do plano gratuito (tela "acordando o servidor...", queda para a demo no navegador).~~ *Fora, junto com o Render.*
-- [ ] ~~O disco do Render gratuito é efêmero.~~ *Fora, junto com o Render.*
-- [ ] ~~Configurar o front do Pages para escolher entre o adaptador de navegador e o de API.~~ *Fora, junto com o Render.*
+- [ ] Testes automatizados de login, expiração de token, isolamento entre usuários e limpeza de visitantes.
+- [ ] Tudo reproduzível com `docker compose up` (API + PostgreSQL), documentado no README, com GIF mostrando o login e o modo visitante.
+- [ ] **Hospedagem opcional e gratuita (só se eu decidir):** API FastAPI no plano gratuito do **Render** (sem cartão) com PostgreSQL no **Neon** (plano gratuito, sem cartão). **Não** usar o Postgres gratuito do Render (expira em 30 dias). Railway e Fly.io estão fora: não têm plano gratuito de verdade.
+- [ ] Se hospedar: a API dorme após 15 minutos e leva cerca de 1 minuto para acordar, então o front mostra "acordando o servidor..." e, se não responder, volta para a demo do navegador. **Não** criar pings de "keep-alive". Nunca gravar dados em arquivo local no Render (disco efêmero), só no Neon.
+- [ ] Se hospedar: o front do Pages ganha um seletor "Demo rápida (navegador)" × "Demo com servidor real".
 - [ ] Documentar o modo `MODO=local` × `MODO=demo` no README.
 
-**Pronto quando:** um visitante abre o link, clica em "Entrar como visitante" e usa o sistema sem afetar ninguém.
+**Pronto quando:** a demo do navegador abre direto no painel sem login, e a API com login e visitante passa nos testes e sobe com `docker compose up`.
 
 ### Fase 6: Qualidade, CI/CD e contêineres
 - [ ] GitHub Actions: lint (ruff), pytest com cobertura, build/validação do front, publicação automática no Pages.
@@ -234,7 +242,7 @@ Só se eu pedir. Escolher entre uma API em **Spring Boot** (para vagas Java) ou 
 - [ ] Todos os 23 itens do relatório estão corrigidos ou têm decisão registrada em um ADR.
 - [ ] Suíte de testes automatizada passando no CI.
 - [x] Nenhum dado real no repositório nem no histórico (`git log --all -- dados/` vazio).
-- [ ] Demo do Pages e uso pessoal local funcionando (demo com API saiu do escopo).
+- [ ] Demo do Pages, API com login (Docker; hospedada só se eu decidir) e uso pessoal local funcionando.
 - [ ] README e ADRs completos.
 
 ## 9. Perguntas para eu responder no início
