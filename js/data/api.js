@@ -1,26 +1,45 @@
-/* ================= comunicação com o servidor (API + banco SQLite) =================
-   Todas as leituras e gravações passam por aqui. O servidor (servidor.py) guarda
-   tudo no arquivo dados/meu-dinheiro.db e devolve o estado já calculado.
-   No modo demonstração as mesmas chamadas são atendidas por js/data/demo.js. */
+/* ================= camada de dados =================
+   Todas as leituras e gravações do painel passam por `api` (abaixo), que fala com um
+   adaptador. Os dois adaptadores têm a mesma interface, requisitar(metodo, caminho, corpo),
+   e devolvem as mesmas respostas e as mesmas mensagens de erro:
 
-async function apiRequest(metodo, caminho, corpo) {
-  // Modo demonstração (GitHub Pages ou ?demo=1): não há servidor, quem responde é js/data/demo.js.
-  if (MODO_DEMO) return demoRequisicao(metodo, caminho, corpo);
-  let resposta;
-  try {
-    resposta = await fetch("/api" + caminho, {
-      method: metodo,
-      headers: corpo !== undefined ? { "Content-Type": "application/json" } : undefined,
-      body: corpo !== undefined ? JSON.stringify(corpo) : undefined,
-    });
-  } catch (e) {
-    throw new Error("Sem conexão com o servidor. Ele está rodando (py servidor.py)?");
-  }
-  let dados = null;
-  try { dados = await resposta.json(); } catch (e) { /* resposta sem JSON */ }
-  if (!resposta.ok) throw new Error((dados && dados.erro) || "Erro " + resposta.status + " no servidor.");
-  if (dados === null || typeof dados !== "object") throw new Error("O servidor mandou uma resposta que o painel não entende.");
-  return dados;
+   - adaptadorHttp: o servidor Python (servidor.py), que guarda tudo em dados/meu-dinheiro.db.
+     É o uso pessoal, em http://localhost:8080.
+   - adaptadorNavegador: js/data/demo.js, que repete as regras do servidor em JavaScript
+     sobre dados fictícios guardados no localStorage. É a demo do GitHub Pages (ou ?demo=1).
+
+   As telas nunca sabem qual dos dois está em uso. */
+
+const adaptadorHttp = {
+  nome: "servidor",
+  async requisitar(metodo, caminho, corpo) {
+    let resposta;
+    try {
+      resposta = await fetch("/api" + caminho, {
+        method: metodo,
+        headers: corpo !== undefined ? { "Content-Type": "application/json" } : undefined,
+        body: corpo !== undefined ? JSON.stringify(corpo) : undefined,
+      });
+    } catch (e) {
+      throw new Error("Sem conexão com o servidor. Ele está rodando (py servidor.py)?");
+    }
+    let dados = null;
+    try { dados = await resposta.json(); } catch (e) { /* resposta sem JSON */ }
+    if (!resposta.ok) throw new Error((dados && dados.erro) || "Erro " + resposta.status + " no servidor.");
+    if (dados === null || typeof dados !== "object") throw new Error("O servidor mandou uma resposta que o painel não entende.");
+    return dados;
+  },
+};
+
+const adaptadorNavegador = {
+  nome: "navegador",
+  requisitar: (metodo, caminho, corpo) => demoRequisicao(metodo, caminho, corpo),
+};
+
+const adaptador = MODO_DEMO ? adaptadorNavegador : adaptadorHttp;
+
+function apiRequest(metodo, caminho, corpo) {
+  return adaptador.requisitar(metodo, caminho, corpo);
 }
 
 const api = {
