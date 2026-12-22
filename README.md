@@ -371,7 +371,7 @@ O arquivo `.nojekyll` faz o GitHub entregar os arquivos como estão.
 Os testes ficam em `tests/` e nunca tocam no seu `dados/meu-dinheiro.db`: cada
 teste cria um banco temporário, e uma trava no `tests/conftest.py` faz o teste
 falhar se o backend chegar a apontar para `dados/`. O relatório do último teste
-de estresse está em [tests/RELATORIO.md](tests/RELATORIO.md).
+de estresse e da rodada completa está em [tests/RELATORIO.md](tests/RELATORIO.md).
 
 A v1 só usa a biblioteca padrão do Python; a v2 e os testes precisam dos pacotes
 de `requirements-dev.txt`. **A mesma suíte roda contra as duas versões**: os testes
@@ -403,6 +403,9 @@ py -m pytest --cov=api --cov=backend --cov=scripts    # com cobertura
 | `test_autenticacao.py` | MODO=demo: login, token vencido ou falso, isolamento entre usuários, visitante e limpeza, limites, CORS |
 | `test_sincronizacao.py` | gravação da sincronização com os bancos nas duas versões |
 | `test_analytics.py` | ETL e esquema estrela, consultas SQL (DuckDB e PostgreSQL), previsão, fluxo do Prefect e painel |
+| `test_caixa_preta.py` | valores limite, partições e tabela de decisão, só por HTTP, na v1, na v2 e na v2 com login |
+| `test_caixa_branca.py` | caminhos do código sem teste: configuração, linha de comando e middleware HTTP |
+| `test_propriedades.py` | Hypothesis: dinheiro em centavos e corpos aleatórios nas rotas, sem nenhum erro 500 |
 | `test_ferramentas_ci.py` | trava que recusa `dados/`, bancos e `.env` no git; selo de cobertura |
 
 Para rodar a v2 também no PostgreSQL, aponte `MD_TESTE_POSTGRES` para um banco de
@@ -425,6 +428,9 @@ node tests/paridade-demo.mjs 4000        # demo (sql.js) x API v2 com pedidos al
 node tests/paridade-demo.mjs 4000 1 --seed   # o mesmo, começando dos dados da demo
 node tests/e2e-navegador.mjs             # navegador automático (precisa de playwright-core)
 API=v2 node tests/e2e-navegador.mjs      # o mesmo, com o modo pessoal na API v2
+node tests/fumaca-demo.mjs URL           # abre a demo com os CDNs reais
+python tests/estresse_http.py            # muitos clientes ao mesmo tempo (só Python)
+python tests/mutacao.py                  # planta erros e confere se os testes pegam (só Python)
 ```
 
 ## Analytics (dados)
@@ -446,9 +452,11 @@ Todo push e pull request roda o [workflow de CI](.github/workflows/ci.yml) no Gi
 |---|---|
 | `lint` | `ruff check .` (regras em `ruff.toml`) e `scripts/checar_dados.py`, que reprova se o git rastrear algo em `dados/`, um banco SQLite ou um `.env` |
 | `testes` | a suíte inteira no SQLite (v1 e v2) com cobertura e a v2 de novo num PostgreSQL 16 |
-| `navegador` | paridade da demo (sql.js) com a API v2 e o teste no Chrome, com o servidor v1 e com a API v2 |
+| `compatibilidade` | a suíte no Windows e no Python 3.11 e 3.13 |
+| `navegador` | paridade da demo (sql.js) com a API v2, o teste no Chrome (com acessibilidade), com o servidor v1 e com a API v2, e a demo com os CDNs reais |
 | `docker` | `docker compose build` e `up`, e confere que a API pede login e que o visitante entra |
 | `analytics` | sobe o `docker compose` do Analytics e confere que o primeiro ETL carregou o warehouse, que o Prefect registrou a execução e que o painel responde |
+| `pages` | só na `main`: espera o GitHub Pages publicar e confere que a demo no ar é esta versão e abre sem erros |
 | `selo` | só na `main`: grava o selo de cobertura no branch `selos` (é o selo lá em cima) |
 
 A demo do GitHub Pages continua sendo publicada direto da `main`: o merge na `main`

@@ -263,6 +263,8 @@ Fonte: o banco de **dados sintéticos** gerado pelo `seed`. Nunca dados reais.
 
 > *Feito (21/12/2026, branch `fase-8-docs`):* o README abre com a vitrine (o que é, as três demos, capturas e o GIF do login, diagrama de arquitetura em Mermaid, stack, começo rápido e a tabela "Bugs encontrados e como corrigi", tirada do relatório de estresse e do commit `a7a8151`, sem dados reais); o detalhe de cada parte continua logo abaixo. `docs/adr/` tem 7 decisões: as 4 pedidas mais a demo com sql.js, os dois modos (local e demo) e o front sem build. O texto do portfólio está em `docs/portfolio.md`.
 
+> *Rodada completa de testes (22/12/2026, branch `testes-completos`):* antes do merge das Fases 0 a 8, a pedido do Caio, tudo foi testado de novo e entraram caixa preta, caixa branca, propriedades/fuzzing, mutação, estresse por HTTP, acessibilidade, Windows e a demo com os CDNs reais. Resultados, problemas achados e limites em `tests/RELATORIO.md`.
+
 ### Fase 9 (opcional): Segundo back-end
 Só se eu pedir. Escolher entre uma API em **Spring Boot** (para vagas Java) ou um **serviço de notificações com fila** (Redis + Celery), em repositório separado.
 
@@ -281,10 +283,10 @@ Só se eu pedir. Escolher entre uma API em **Spring Boot** (para vagas Java) ou 
 ## 8. Definição de pronto global
 
 - [ ] Todos os 23 itens do relatório estão corrigidos ou têm decisão registrada em um ADR.
-- [ ] Suíte de testes automatizada passando no CI.
+- [x] Suíte de testes automatizada passando no CI.
 - [x] Nenhum dado real no repositório nem no histórico (`git log --all -- dados/` vazio).
 - [ ] Demo do Pages, API com login (Docker; hospedada só se eu decidir) e uso pessoal local funcionando.
-- [ ] README e ADRs completos.
+- [x] README e ADRs completos.
 
 ## 9. Perguntas para eu responder no início
 

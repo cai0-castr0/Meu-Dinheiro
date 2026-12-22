@@ -1,4 +1,138 @@
-# Relatório do teste de estresse — 21/12/2026
+# Relatório de testes
+
+- [Rodada completa de 22/12/2026](#rodada-completa-de-22122026): tudo o que vale para o projeto inteiro (Fases 0 a 8), antes do merge na `main`.
+- [Teste de estresse de 21/12/2026](#teste-de-estresse-de-21122026): a rodada anterior, só da v1 e da demo.
+
+# Rodada completa de 22/12/2026
+
+Versão testada: branch `testes-completos` (Fases 0 a 8 do [PLANO.md](../PLANO.md) mais o que esta rodada corrigiu).
+Ambiente: Linux, Python 3.13, Node 22, PostgreSQL 16, Google Chrome sem janela; e o GitHub Actions
+(Ubuntu com Python 3.11, 3.12 e 3.13, e Windows com Python 3.12). Só bancos temporários e dados
+fictícios: `dados/` nunca é aberto, e duas travas no `conftest.py` reprovam o teste que tentar.
+
+## Resumo
+
+| Tipo de teste | Onde | Resultado |
+|---|---|---|
+| Unitários e integração (v1 e v2, SQLite) | `python -m pytest` | **530 passaram**, 3 rodadas seguidas iguais |
+| Integração no PostgreSQL 16 | o mesmo, com `MD_TESTE_POSTGRES` | **536 passaram**, 2 rodadas seguidas iguais |
+| Caixa branca | `test_caixa_branca.py` + cobertura por ramo | 25 testes novos; **91%** de cobertura (linhas e ramos) |
+| Caixa preta | `test_caixa_preta.py` | **204 casos** por HTTP nos 3 servidores (v1, v2, v2 com login) |
+| Propriedades e fuzzing | `test_propriedades.py` | **8.000 corpos aleatórios** nas rotas, nenhum erro 500 |
+| Mutação | `mutacao.py` | 10 de 11 erros plantados foram pegos; o 11º não muda o comportamento |
+| E2E no Chrome | `e2e-navegador.mjs` | **18 de 18** com a v1 e **18 de 18** com a v2 |
+| Acessibilidade (WCAG 2.1 A e AA) | dentro do E2E, com axe-core | nenhuma violação séria nas 8 telas e no login, no computador e no celular |
+| Fumaça com os CDNs reais | `fumaca-demo.mjs` | a demo abre e percorre as 8 telas sem erros |
+| Estresse por HTTP | `estresse_http.py` | 40 clientes, 4.000 pedidos por servidor: saldo exato, **0** erros 5xx |
+| Concorrência e volume | `test_concorrencia.py`, `test_servidor.py` | passaram, inclusive no PostgreSQL |
+| Paridade demo × API v2 | `paridade-demo.mjs` | **24.000 pedidos** em 6 sementes, **0 diferenças** |
+| Paridade v1 × v2 | `test_paridade_v1_v2.py` | 3.000 pedidos, mesmas respostas e mesmo estado |
+| Migrações | `test_migracao*.py` | sobem e descem sem perder dados, nos dois bancos |
+| Compatibilidade | CI | Windows e Python 3.11, 3.12 e 3.13 |
+| Contêineres | CI | os dois `docker compose` sobem e respondem |
+| Segurança | pip-audit, npm audit, bandit, histórico do git | 1 aviso sem correção disponível (abaixo) |
+
+**O que não conta como "passou":** 5 testes são `xfail`, falhas conhecidas e registradas. Três são
+regras que só a v2 tem (na v1 falham de propósito). Os outros dois são o mesmo caso, na v1 e na v2: não
+existe **pagamento de fatura** do cartão, então apagar uma compra antiga, de uma fatura já zerada à mão,
+deixa o limite usado negativo. A `main` já se comportava assim antes desta rodada. Os 7 testes pulados
+no SQLite são os que só rodam no PostgreSQL (6) e um que só se aplica à v2.
+
+## O que a rodada encontrou
+
+| # | Problema | Onde | Situação |
+|---|---|---|---|
+| 1 | Teste que falhava às vezes: o servidor temporário do Prefect passava dos 20 s de limite para subir com a máquina ocupada | `test_analytics.py` e o workflow diário | corrigido (limite de 180 s); reproduzido com 20 processos ocupando a CPU, antes e depois |
+| 2 | Outro teste que falhava às vezes: em cerca de 1% das execuções o Node trava **ao encerrar**, com o resultado já entregue | `test_demo_dados.py`, `paridade-demo.mjs` | contornado; é um bug aberto do Node ([nodejs/node#54918](https://github.com/nodejs/node/issues/54918)) e não afeta a demo no navegador |
+| 3 | Textos secundários com contraste abaixo de 4,5:1 (chegava a 3,3:1) | todas as telas e o login | corrigido: os textos apagados ficaram um pouco mais claros |
+| 4 | Campos e botões sem nome para leitores de tela (filtros, quantidade, marcar item, aporte) | Transações, Metas, Compras planejadas, Lista rápida | corrigido com `aria-label` |
+| 5 | Itens já comprados ou marcados quase ilegíveis (linha inteira a 45% ou 55%) | Compras planejadas, Lista rápida | corrigido: só o nome fica riscado e mais apagado |
+| 6 | Legenda dos gráficos ilegível com o mouse em cima de outra linha | `graficos.jsx` | corrigido; o CI pegou e o teste agora passa o mouse na legenda |
+| 7 | Regras sem teste que as protegesse (formatos de data que o Python aceita, `nan`, meio centavo) | `api/esquemas.py`, `api/dinheiro.py` | o código estava certo; os testes que faltavam foram escritos |
+| 8 | O teste de paridade v1 × v2 podia parar no meio, sem avisar, numa diferença proposital | `test_paridade_v1_v2.py` | corrigido; nenhuma das 6 sementes usadas parava, e 30 sementes completas (15.000 pedidos) deram 0 diferenças |
+
+Nenhum erro de cálculo de dinheiro, perda de dados ou vazamento entre usuários apareceu.
+
+### Como os testes instáveis foram confirmados
+
+1. **Prefect.** Com a CPU livre passava sempre (12 rodadas). Com 20 processos disputando 4 núcleos,
+   falhava com `Timed out while attempting to connect to ephemeral Prefect API server`. Com o limite
+   maior, passou na mesma condição, e a suíte inteira passou com 8 processos ocupando a CPU.
+2. **Node.** A mesma chamada repetida: sem a opção, travou 4 vezes em 400 e 6 em 600, sempre com a
+   saída completa e idêntica. Com `--no-concurrent-recompilation`, 0 em 2.000. O fio principal fica
+   esperando uma compilação que roda em outro fio.
+
+## Detalhes por tipo
+
+### Caixa preta
+O servidor sobe de verdade e só se fala com ele por HTTP. As entradas saem de técnicas clássicas:
+- **valor limite:** R$ 0,00 e 0,01; R$ 1 bilhão e um centavo a mais; título com 120 e 121 caracteres;
+  anos 1899/1900 e 2100/2101; 29/02 em ano bissexto e comum; dia 0, 1, 31 e 32 no cartão; compra que
+  fecha o limite do cartão no centavo exato;
+- **partição de equivalência:** número, texto, vírgula, `nan`, `inf`, `true`, lista, vazio, nulo;
+- **tabela de decisão:** receita ou despesa × conta ou cartão.
+
+Os três servidores deram a mesma resposta em todos os casos. Um detalhe fixado por teste: com mais de
+2 casas decimais vale o arredondamento do ponto flutuante (`1,005` vira `1,00`). O painel só manda 2 casas.
+
+### Caixa branca e mutação
+A cobertura por ramo mostrou os caminhos sem teste; os novos cobrem a leitura do `.env`, a recusa de
+subir o `MODO=demo` com segredo fraco, a linha de comando e o corpo enviado em pedaços. A mutação
+planta erros (trocar `>` por `>=`, afrouxar um limite, mudar o arredondamento) e confere se algum teste
+reclama: na primeira rodada 5 dos 11 escaparam, e daí saíram os casos do item 7.
+
+`api/__main__.py` aparece com 0% porque roda em outro processo, que a cobertura não mede; ele é
+exercitado por `test_caixa_branca.py`.
+
+### Estresse por HTTP
+Clientes simultâneos leem, lançam, editam e apagam na mesma conta. No fim, o saldo precisa ser o
+inicial mais receitas menos despesas do que sobrou, no centavo.
+
+| Servidor | 1 cliente (uso pessoal): p50 / p95 | 40 clientes: p50 / p95 | Erros 5xx | Saldo confere |
+|---|---|---|---|---|
+| v1 (SQLite) | 2 ms / 2 ms | 53 ms / 6,4 s | 0 | sim |
+| API v2 (SQLite) | 3 ms / 7 ms | 1,3 s / 5,4 s | 0 | sim |
+| API v2 (PostgreSQL) | 3 ms / 8 ms | 359 ms / 686 ms | 0 | sim |
+
+A espera com 40 clientes no SQLite vem da trava interna do Python (GIL): os fios disputam a cada linha
+lida do banco. A mesma carga na v1 levou 133 s com 4 núcleos livres e 8,5 s presa a um núcleo só. Para
+uma pessoa usando, a resposta fica em milésimos de segundo; para muita gente ao mesmo tempo, use o PostgreSQL.
+
+### Segurança
+- **Dependências:** `npm audit` sem avisos. O `pip-audit` aponta a CVE-2026-137940 no Pillow 13.0.0, que
+  o Streamlit instala; ainda não há versão corrigida. Só atinge o Analytics, que não abre imagens de
+  ninguém; o painel e a API não usam o Pillow. Vale atualizar quando a correção sair.
+- **Análise estática (bandit):** nenhum aviso grave. Os 11 médios foram agrupados e revistos; os de SQL no
+  `backend/` montam só nomes de tabela fixos no código, e todo valor vai como parâmetro.
+- **Segredos e dados pessoais:** busca por padrões de chaves e tokens em todo o histórico do git, em todas
+  as branches: nada além do texto de exemplo da Pluggy. Em `dados/` só existiu o `.gitkeep`.
+
+## Como repetir
+
+```
+py -m pip install -r requirements-dev.txt -r analytics/requirements-fluxo.txt
+py -m pytest                                      # tudo no SQLite
+py -m pytest --cov=api --cov=backend --cov=scripts --cov=analytics --cov-branch
+py tests/estresse_http.py --clientes 40 --pedidos 100
+py tests/mutacao.py                               # alguns minutos; roda numa cópia do projeto
+npm ci && npm run css                             # daqui para baixo precisa de Node
+npm run paridade
+TAILWIND_CSS=node_modules/.tw.css npm run e2e     # API=v2 para o modo pessoal com a v2
+```
+
+Rode `npm run css` de novo depois de mexer nas telas: com o CSS velho o teste de contraste não vê as
+classes novas (foi assim que o item 6 passou aqui e só apareceu no CI). `MD_FUZZ_EXEMPLOS=2000` aumenta o
+fuzzing, e `MD_TESTE_POSTGRES` liga os testes no PostgreSQL.
+
+## O que não dá para testar aqui
+
+- A sincronização com os bancos **de verdade**: precisa das suas credenciais da Pluggy, que ficam só no
+  seu computador. Os testes usam uma Pluggy falsa.
+- A migração do **seu** banco da v1 para a v2: foi testada em cópias sintéticas. O merge não migra nada;
+  isso só acontece se você rodar `scripts/migrar_banco_v1.py`, que trabalha numa cópia.
+- Leitores de tela de verdade: o axe encontra só parte dos problemas de acessibilidade.
+
+# Teste de estresse de 21/12/2026
 
 Versão testada: branch `claude/finalizar-demo` (sincronização Pluggy + modo demonstração).
 Ambiente: Linux, Python 3.13, Node 22, Google Chrome sem janela (Playwright).
@@ -137,5 +271,4 @@ Também confirmado na documentação da Pluggy: a ordem das categorias que o map
 - A sincronização com os bancos **de verdade** precisa das suas credenciais da Pluggy
   (`dados/pluggy.json`), que ficam só no seu computador. O teste usa uma Pluggy falsa com
   respostas no formato da documentação oficial.
-- No Windows, os testes do servidor só usam a biblioteca padrão e devem rodar igual com
-  `py -m unittest discover -s tests -v`.
+- O Windows não foi testado nesta rodada; desde 22/12/2026 a suíte também roda no Windows, no CI.

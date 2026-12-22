@@ -29,7 +29,7 @@ publicamente sem expor nada real.
 - Separar dados reais de dados públicos: travas no git, no CI e no código, e tudo o que é
   público vem de um gerador de dados fictícios reproduzível.
 
-**Resultados.** Cerca de 300 testes automáticos com 91% de cobertura, um teste de estresse que
+**Resultados.** Mais de 500 testes automáticos com 91% de cobertura (linhas e ramos), um teste de estresse que
 achou e corrigiu 28 problemas, demo pública sem custo e sem login, e tudo reproduzível com
 `docker compose up`.
 
