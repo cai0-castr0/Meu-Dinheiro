@@ -4,7 +4,7 @@
   "description": "Só para os testes de navegador e de paridade da demo (CI). O painel não precisa de Node nem de build.",
   "scripts": {
     "css": "tailwindcss -c tests/tailwind.config.cjs -i tests/tailwind.css -o node_modules/.tw.css --minify",
-    "paridade": "node tests/paridade-demo.mjs",
+    "paridade": "node --no-concurrent-recompilation tests/paridade-demo.mjs",
     "e2e": "node tests/e2e-navegador.mjs"
   },
   "devDependencies": {

@@ -5,7 +5,7 @@ import subprocess
 
 import gerar_demo
 import pytest
-from conftest import RAIZ
+from conftest import RAIZ, SEM_TRAVA_DO_NODE
 
 
 def test_demo_dados_em_dia_com_o_seed(tmp_path):
@@ -43,7 +43,7 @@ ctx.__D.iniciar().then(() => {
 
 
 def _node(script, *args):
-    r = subprocess.run(["node", "-e", script, str(RAIZ / "js/data/demo-dados.js"), str(RAIZ / "js/data/demo.js"), *args],
+    r = subprocess.run(["node", SEM_TRAVA_DO_NODE, "-e", script, str(RAIZ / "js/data/demo-dados.js"), str(RAIZ / "js/data/demo.js"), *args],
                        capture_output=True, text=True, timeout=60, cwd=RAIZ)
     if r.returncode != 0 and "Cannot find module 'sql.js'" in r.stderr:
         pytest.skip("precisa do pacote sql.js (npm install sql.js ou NODE_PATH)")

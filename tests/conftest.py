@@ -23,6 +23,11 @@ from backend import banco, pluggy, rotas  # noqa: E402
 
 DADOS_REAIS = (RAIZ / "dados").resolve()
 
+# Em cerca de 1% das execuções o Node 22 trava ao ENCERRAR, já com o resultado todo escrito: o fio principal
+# espera para sempre uma compilação JIT que roda em outro fio. Medido com 600 a 800 execuções por opção: sem a
+# opção, 6 travadas em 600; com ela, 0 em 800. Só afeta o encerramento do processo do Node, não a demo no navegador.
+SEM_TRAVA_DO_NODE = "--no-concurrent-recompilation"
+
 
 def apontar_para(pasta):
     pasta = Path(pasta)
