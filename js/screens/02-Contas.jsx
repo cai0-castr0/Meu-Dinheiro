@@ -14,8 +14,8 @@ function AccountModal({ initial, onClose, onSave }) {
     <ModalShell title={initial ? "Editar conta" : "Nova conta"} onClose={onClose}>
       <Field label="Nome da conta"><input autoFocus value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex: Nubank, Itaú, Dinheiro" className={INPUT_CLS} /></Field>
       <Field label={initial ? "Saldo atual" : "Saldo inicial"}><CampoValor valor={saldo} onChange={setSaldo} negativo className={INPUT_CLS + " tabular-nums"} /></Field>
-      {initial?.sincronizada && <div className="text-xs text-[#F1E9D8]/45 -mt-2 mb-4">Esta conta vem do banco: o saldo volta a ser o do extrato na próxima sincronização. O nome fica como você deixar.</div>}
-      {initial && !initial.sincronizada && <div className="text-xs text-[#F1E9D8]/45 -mt-2 mb-4">Isto ajusta o saldo da conta. As transações já lançadas continuam valendo: se apagar uma depois, o valor dela volta para este saldo.</div>}
+      {initial?.sincronizada && <div className="text-xs text-[#F1E9D8]/60 -mt-2 mb-4">Esta conta vem do banco: o saldo volta a ser o do extrato na próxima sincronização. O nome fica como você deixar.</div>}
+      {initial && !initial.sincronizada && <div className="text-xs text-[#F1E9D8]/60 -mt-2 mb-4">Isto ajusta o saldo da conta. As transações já lançadas continuam valendo: se apagar uma depois, o valor dela volta para este saldo.</div>}
       {error && <div className="text-xs text-[#E0847F] mb-3">{error}</div>}
       <BotoesModal onClose={onClose} onSalvar={submit} enviando={enviando} />
     </ModalShell>
@@ -53,7 +53,7 @@ function AccountRow({ conta, transacoes, cats, aberta, onAlternar, onEditar, onA
   });
   const resumo = (rotulo, valor, cor, sinal) => (
     <div className="rounded-xl bg-[#0D1917] border border-[#1E3D36] px-3 py-2.5 min-w-0">
-      <div className="text-[11px] text-[#F1E9D8]/45">{rotulo}</div>
+      <div className="text-[11px] text-[#F1E9D8]/60">{rotulo}</div>
       <div className="text-sm font-semibold tabular-nums truncate" style={{ color: cor }}>{sinal}{formatMoney(valor)}</div>
     </div>
   );
@@ -64,14 +64,14 @@ function AccountRow({ conta, transacoes, cats, aberta, onAlternar, onEditar, onA
           <div className="hidden sm:flex w-9 h-9 rounded-full bg-[#D4AF6A]/12 text-[#D4AF6A] items-center justify-center shrink-0"><Icon name="bank" className="w-4 h-4" /></div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 min-w-0"><span className="text-sm font-medium truncate group-hover:text-[#D4AF6A] transition">{conta.nome}</span>{conta.sincronizada && <SeloBanco titulo="Saldo e transações vêm da sincronização com o banco" />}</div>
-            <div className="text-xs text-[#F1E9D8]/45 tabular-nums mt-0.5 truncate">
+            <div className="text-xs text-[#F1E9D8]/60 tabular-nums mt-0.5 truncate">
               <span className="hidden sm:inline">Este mês: </span> <span className="text-[#7FBFA0]">+{formatMoney(entMes)}</span> · <span className="text-[#E0847F]">-{formatMoney(saiMes)}</span>
             </div>
           </div>
           <div className="text-sm font-semibold tabular-nums shrink-0" style={{ color: conta.saldo >= 0 ? "#7FBFA0" : "#E0847F" }}>{formatMoney(conta.saldo)}</div>
-          <Icon name="chevronDown" className={"w-4 h-4 shrink-0 text-[#F1E9D8]/40 transition-transform duration-300 " + (aberta ? "rotate-180" : "")} />
+          <Icon name="chevronDown" className={"w-4 h-4 shrink-0 text-[#F1E9D8]/60 transition-transform duration-300 " + (aberta ? "rotate-180" : "")} />
         </button>
-        <button onClick={onEditar} aria-label="Editar conta" className="text-[#F1E9D8]/40 hover:text-[#D4AF6A] transition p-1"><Icon name="pencil" className="w-4 h-4" /></button>
+        <button onClick={onEditar} aria-label="Editar conta" className="text-[#F1E9D8]/60 hover:text-[#D4AF6A] transition p-1"><Icon name="pencil" className="w-4 h-4" /></button>
         <DeleteButton onConfirm={onApagar} />
       </div>
       {aberta && (
@@ -82,7 +82,7 @@ function AccountRow({ conta, transacoes, cats, aberta, onAlternar, onEditar, onA
             </select>
             <div className="flex rounded-lg border border-[#1E3D36] overflow-hidden text-xs">
               {[["todas", "Tudo"], ["income", "Receitas"], ["expense", "Despesas"]].map(([v, n]) => (
-                <button key={v} onClick={() => { setTipo(v); setQtd(10); }} className={"px-2.5 py-1.5 transition " + (tipo === v ? "bg-[#D4AF6A]/15 text-[#D4AF6A] font-medium" : "text-[#F1E9D8]/55 hover:bg-white/[0.03]")}>{n}</button>
+                <button key={v} onClick={() => { setTipo(v); setQtd(10); }} className={"px-2.5 py-1.5 transition " + (tipo === v ? "bg-[#D4AF6A]/15 text-[#D4AF6A] font-medium" : "text-[#F1E9D8]/60 hover:bg-white/[0.03]")}>{n}</button>
               ))}
             </div>
           </div>
@@ -99,13 +99,13 @@ function AccountRow({ conta, transacoes, cats, aberta, onAlternar, onEditar, onA
                 <div key={t.id} className="flex items-center gap-3 px-3 py-2.5">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 min-w-0"><span className="text-sm truncate">{t.titulo}</span>{t.sincronizada && <SeloBanco />}</div>
-                    <div className="flex items-center gap-1.5 text-xs text-[#F1E9D8]/45 mt-0.5"><span className="w-2 h-2 rounded-full shrink-0" style={{ background: cat.color }} />{cat.label} · {formatDate(t.data)}</div>
+                    <div className="flex items-center gap-1.5 text-xs text-[#F1E9D8]/60 mt-0.5"><span className="w-2 h-2 rounded-full shrink-0" style={{ background: cat.color }} />{cat.label} · {formatDate(t.data)}</div>
                   </div>
                   <div className="text-sm font-semibold tabular-nums shrink-0" style={{ color: ent ? "#7FBFA0" : "#E0847F" }}>{ent ? "+" : "-"}{formatMoney(t.valor)}</div>
                 </div>
               );
             })}
-            {lista.length === 0 && <div className="px-3 py-4 text-xs text-[#F1E9D8]/40">Nenhuma {tipo === "income" ? "receita" : tipo === "expense" ? "despesa" : "transação"} nesta conta no período.</div>}
+            {lista.length === 0 && <div className="px-3 py-4 text-xs text-[#F1E9D8]/60">Nenhuma {tipo === "income" ? "receita" : tipo === "expense" ? "despesa" : "transação"} nesta conta no período.</div>}
           </div>
           <div className="flex flex-wrap items-center gap-3 mt-2.5 text-xs">
             {lista.length > qtd && <button onClick={() => setQtd((q) => q + 10)} className="text-[#F1E9D8]/60 hover:text-[#D4AF6A] transition">Mostrar mais ({lista.length - qtd} restantes)</button>}
@@ -133,14 +133,14 @@ function FaixaSincronizacao({ sincronizacao, onSincronizar }) {
       <div className="w-9 h-9 rounded-full bg-[#6FC2C6]/12 text-[#6FC2C6] flex items-center justify-center shrink-0"><Icon name="sync" className={"w-4 h-4" + (enviando ? " animate-spin" : "")} /></div>
       <div className="flex-1 min-w-[200px]">
         <div className="text-sm font-medium">Sincronização com os bancos</div>
-        <div className="text-xs text-[#F1E9D8]/50 mt-0.5">
+        <div className="text-xs text-[#F1E9D8]/60 mt-0.5">
           {!configurada ? "Ainda não configurada. Crie o arquivo dados/pluggy.json (passo a passo no README)."
             : enviando ? "Buscando contas, cartões e transações nos bancos…"
             : ultima ? "Última: " + quandoFoi(ultima.quando) + " · " + ultima.novas + (ultima.novas === 1 ? " transação nova" : " transações novas")
             : "Configurada. Clique em Sincronizar para trazer os dados pela primeira vez."}
         </div>
         {configurada && !enviando && ultima && ultima.avisos.map((a) => <div key={a} className="text-xs text-[#D4AF6A] mt-1">{a}</div>)}
-        {MODO_DEMO && <div className="text-xs text-[#F1E9D8]/40 mt-1">Na demonstração, os dados vêm de um banco fictício (Banco Exemplo). Na versão pessoal, vêm dos seus bancos pelo Open Finance.</div>}
+        {MODO_DEMO && <div className="text-xs text-[#F1E9D8]/60 mt-1">Na demonstração, os dados vêm de um banco fictício (Banco Exemplo). Na versão pessoal, vêm dos seus bancos pelo Open Finance.</div>}
       </div>
       <button onClick={() => enviar(onSincronizar)} disabled={enviando} className="inline-flex items-center gap-2 rounded-xl border border-[#6FC2C6]/40 text-[#6FC2C6] font-semibold text-sm px-4 py-2 hover:bg-[#6FC2C6]/10 transition disabled:opacity-50">
         <Icon name="sync" className="w-4 h-4" strokeWidth={2.2} /> {enviando ? "Sincronizando…" : "Sincronizar"}
@@ -166,7 +166,7 @@ function ContasScreen({ contas, transacoes, categorias, sincronizacao, onSincron
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div><div className="text-xs text-[#F1E9D8]/50">Saldo total</div><div className="text-2xl font-semibold tabular-nums" style={{ color: saldoGeral < 0 ? "#E0847F" : undefined }}>{formatMoney(saldoGeral)}</div></div>
+        <div><div className="text-xs text-[#F1E9D8]/60">Saldo total</div><div className="text-2xl font-semibold tabular-nums" style={{ color: saldoGeral < 0 ? "#E0847F" : undefined }}>{formatMoney(saldoGeral)}</div></div>
         <button onClick={() => setModal("new")} className="inline-flex items-center gap-2 rounded-xl bg-[#D4AF6A] text-[#0D1917] font-semibold text-sm px-4 py-2.5 hover:brightness-110 transition">
           <Icon name="plus" className="w-4 h-4" strokeWidth={2.2} /> Nova conta
         </button>
@@ -180,13 +180,13 @@ function ContasScreen({ contas, transacoes, categorias, sincronizacao, onSincron
           <GraficoColunas grupos={movimento} series={SERIES_FLUXO} titulo="Movimento das contas nos últimos 6 meses" vazio="Nenhuma transação em conta nos últimos 6 meses." />
         </Painel>
       </div>
-      <div className="text-sm text-[#F1E9D8]/45 -mb-2">Clique numa conta para ver as receitas e despesas dela</div>
+      <div className="text-sm text-[#F1E9D8]/60 -mb-2">Clique numa conta para ver as receitas e despesas dela</div>
       <div className="rounded-2xl border border-[#1E3D36] bg-[#12241F] divide-y divide-[#1E3D36]/60">
         {contas.map((c) => (
           <AccountRow key={c.id} conta={c} transacoes={transacoes} cats={cats} aberta={aberta === c.id} navegar={navegar}
                       onAlternar={() => setAberta((a) => (a === c.id ? null : c.id))} onEditar={() => setModal(c)} onApagar={() => onDeleteConta(c.id)} />
         ))}
-        {contas.length === 0 && <div className="p-5 text-sm text-[#F1E9D8]/40">Nenhuma conta cadastrada.</div>}
+        {contas.length === 0 && <div className="p-5 text-sm text-[#F1E9D8]/60">Nenhuma conta cadastrada.</div>}
       </div>
       {modal && <AccountModal initial={modal === "new" ? null : modal} onClose={() => setModal(null)} onSave={async (d) => { if (await onSaveConta(d)) setModal(null); }} />}
     </div>

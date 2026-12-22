@@ -6,7 +6,7 @@ function StatCard({ label, value, icon, color, valueColor, onClick, dica }) {
     <button type="button" onClick={onClick} title={dica}
             className="group relative text-left rounded-2xl border border-[#1E3D36] bg-[#12241F] p-5 flex items-center gap-3 transition hover:border-[#D4AF6A]/45 hover:bg-[#152A24]">
       <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ background: color + "22", color }}><Icon name={icon} className="w-5 h-5" /></div>
-      <div className="min-w-0 flex-1"><div className="text-xs text-[#F1E9D8]/50 truncate">{label}</div><div className="text-lg font-semibold tabular-nums" style={valueColor ? { color: valueColor } : undefined}>{value}</div></div>
+      <div className="min-w-0 flex-1"><div className="text-xs text-[#F1E9D8]/60 truncate">{label}</div><div className="text-lg font-semibold tabular-nums" style={valueColor ? { color: valueColor } : undefined}>{value}</div></div>
       <Icon name="chevronRight" className="absolute top-3 right-3 w-3.5 h-3.5 text-[#F1E9D8]/20 group-hover:text-[#D4AF6A] transition" />
     </button>
   );

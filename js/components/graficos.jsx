@@ -107,14 +107,14 @@ function Painel({ titulo, subtitulo, children, className = "" }) {
     <div className={"rounded-2xl border border-[#1E3D36] bg-[#12241F] p-5 flex flex-col min-w-0 " + className}>
       <div className="mb-4">
         <div className="text-sm font-semibold">{titulo}</div>
-        {subtitulo && <div className="text-xs text-[#F1E9D8]/45 mt-0.5">{subtitulo}</div>}
+        {subtitulo && <div className="text-xs text-[#F1E9D8]/60 mt-0.5">{subtitulo}</div>}
       </div>
       <div className="flex-1 flex flex-col justify-center min-w-0">{children}</div>
     </div>
   );
 }
 function SemDados({ texto }) {
-  return <div className="min-h-[120px] flex items-center justify-center text-center text-xs text-[#F1E9D8]/40 px-4">{texto || "Ainda não há dados para este gráfico."}</div>;
+  return <div className="min-h-[120px] flex items-center justify-center text-center text-xs text-[#F1E9D8]/60 px-4">{texto || "Ainda não há dados para este gráfico."}</div>;
 }
 function Legenda({ series }) {
   return (
@@ -205,7 +205,7 @@ function EixoY({ escala, altura }) {
   return (
     <div className="relative w-11 shrink-0" style={{ height: altura }} aria-hidden="true">
       {escala.marcas.map((m) => (
-        <div key={m} className="absolute right-0 text-[10px] leading-none text-[#F1E9D8]/40 tabular-nums" style={{ bottom: ((m - escala.min) / faixa) * 100 + "%", transform: "translateY(50%)" }}>{formatEixo(m)}</div>
+        <div key={m} className="absolute right-0 text-[10px] leading-none text-[#F1E9D8]/60 tabular-nums" style={{ bottom: ((m - escala.min) / faixa) * 100 + "%", transform: "translateY(50%)" }}>{formatEixo(m)}</div>
       ))}
     </div>
   );
@@ -268,7 +268,7 @@ function GraficoColunas({ grupos, series, altura = 150, referencia, formatar = f
       </div>
       <div className="flex gap-2 mt-1.5" aria-hidden="true">
         <div className="w-11 shrink-0" />
-        <div className="flex-1 flex">{grupos.map((g, i) => <div key={i} className="flex-1 text-center text-[10px] text-[#F1E9D8]/45 truncate">{g.rotulo}</div>)}</div>
+        <div className="flex-1 flex">{grupos.map((g, i) => <div key={i} className="flex-1 text-center text-[10px] text-[#F1E9D8]/60 truncate">{g.rotulo}</div>)}</div>
       </div>
       {series.length > 1 && <Legenda series={series} />}
       <TabelaOculta titulo={titulo} cabecalho={["", ...series.map((s) => s.nome)]} linhas={grupos.map((g) => [g.titulo || g.rotulo, ...g.valores.map((v) => formatar(v))])} />
@@ -323,7 +323,7 @@ function GraficoLinha({ pontos, cor = COR_OURO, altura = 150, formatar = formatM
         <div className="w-11 shrink-0" />
         <div className="relative flex-1 h-3">
           {pontos.map((pt, i) => (i % passoRotulo === 0 || i === n - 1) && (i === n - 1 || n - 1 - i >= passoRotulo / 2) && (
-            <span key={i} className="absolute text-[10px] text-[#F1E9D8]/45 whitespace-nowrap" style={{ left: px(i) + "%", transform: i === 0 ? "none" : i === n - 1 ? "translateX(-100%)" : "translateX(-50%)" }}>{pt.rotulo}</span>
+            <span key={i} className="absolute text-[10px] text-[#F1E9D8]/60 whitespace-nowrap" style={{ left: px(i) + "%", transform: i === 0 ? "none" : i === n - 1 ? "translateX(-100%)" : "translateX(-50%)" }}>{pt.rotulo}</span>
           ))}
         </div>
       </div>
@@ -352,7 +352,7 @@ function BarrasHorizontais({ itens, formatar = formatMoney, vazio, titulo = "Gr�
              onClick={it.detalhes ? () => setAtivo(i) : undefined}>
           <div className="flex items-center justify-between text-xs mb-1.5 gap-3">
             <span className="flex items-center gap-1.5 min-w-0 text-[#F1E9D8]/75"><span className="w-2 h-2 rounded-full shrink-0" style={{ background: it.cor }} /><span className="truncate">{it.rotulo}</span></span>
-            <span className="tabular-nums font-medium shrink-0">{formatar(it.valor)}{it.detalhe && <span className="text-[#F1E9D8]/40 font-normal"> · {it.detalhe}</span>}</span>
+            <span className="tabular-nums font-medium shrink-0">{formatar(it.valor)}{it.detalhe && <span className="text-[#F1E9D8]/60 font-normal"> · {it.detalhe}</span>}</span>
           </div>
           <div className="h-2 rounded-full overflow-hidden" style={{ background: COR_TRILHO }}>
             <div className="h-full" style={{ width: montado ? Math.max(1, (Math.abs(it.valor) / maior) * 100) + "%" : "0%", background: it.cor, borderRadius: "0 4px 4px 0", transition: `width .8s ${SUAVE} ${i * 70}ms`, filter: ativo === i ? "brightness(1.2)" : undefined }} />
@@ -363,7 +363,7 @@ function BarrasHorizontais({ itens, formatar = formatMoney, vazio, titulo = "Gr�
               <div className="rounded-lg border border-[#1E3D36] bg-[#0D1917]/95 px-3 py-2 text-xs shadow-lg min-w-[200px]">
                 <div className="font-semibold text-[#F1E9D8] flex justify-between gap-3"><span>{it.rotulo}</span><span className="tabular-nums">{formatar(it.valor)}</span></div>
                 <ListaDetalhes detalhes={it.detalhes} />
-                {it.restantes > 0 && <div className="text-[#F1E9D8]/40 mt-1">+ {it.restantes} {it.restantes === 1 ? "outra" : "outras"}</div>}
+                {it.restantes > 0 && <div className="text-[#F1E9D8]/60 mt-1">+ {it.restantes} {it.restantes === 1 ? "outra" : "outras"}</div>}
                 {it.onVerMais && <BotaoVerMais onClick={it.onVerMais} />}
               </div>
             </div>
@@ -392,11 +392,11 @@ function BarraSegmentada({ segmentos, formatar = formatMoney, vazio, titulo = "G
       </div>
       <div className={"grid grid-cols-1 gap-x-5 gap-y-2 mt-4" + (segmentos.length > 3 ? " sm:grid-cols-2" : "")}>
         {segmentos.map((s, i) => (
-          <div key={i} className={"flex items-center gap-2 text-xs transition-opacity " + (ativo !== null && ativo !== i ? "opacity-50" : "")} onMouseEnter={() => setAtivo(i)} onMouseLeave={() => setAtivo(null)}>
+          <div key={i} className={"flex items-center gap-2 text-xs transition-opacity " + (ativo !== null && ativo !== i ? "opacity-75" : "")} onMouseEnter={() => setAtivo(i)} onMouseLeave={() => setAtivo(null)}>
             <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: s.cor }} />
             <span className="flex-1 min-w-0 truncate text-[#F1E9D8]/70">{s.rotulo}</span>
             <span className="tabular-nums font-medium">{formatar(Math.max(0, s.valor))}</span>
-            <span className="tabular-nums text-[#F1E9D8]/40 w-9 text-right">{formatPct((Math.max(0, s.valor) / total) * 100)}</span>
+            <span className="tabular-nums text-[#F1E9D8]/60 w-9 text-right">{formatPct((Math.max(0, s.valor) / total) * 100)}</span>
           </div>
         ))}
       </div>
@@ -421,7 +421,7 @@ function AnelProgresso({ pct, cor = COR_OURO, tamanho = 116, espessura = 10, cen
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
         <div className="text-xl font-semibold tabular-nums leading-tight">{centro}</div>
-        {sub && <div className="text-[10px] text-[#F1E9D8]/45 mt-0.5 px-3 leading-tight">{sub}</div>}
+        {sub && <div className="text-[10px] text-[#F1E9D8]/60 mt-0.5 px-3 leading-tight">{sub}</div>}
       </div>
     </div>
   );

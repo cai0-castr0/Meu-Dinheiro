@@ -26,11 +26,11 @@ function TransactionModal({ initial, contas, cartoes, categorias, onClose, onSav
   };
   return (
     <ModalShell title={initial ? "Editar transação" : "Nova transação"} onClose={onClose}>
-      {doBanco && <div className="flex items-start gap-2 text-xs text-[#F1E9D8]/55 mb-4"><SeloBanco /><span>Esta transação veio do banco. Valor, data, tipo e conta seguem o extrato; você pode mudar o título e a categoria.</span></div>}
+      {doBanco && <div className="flex items-start gap-2 text-xs text-[#F1E9D8]/60 mb-4"><SeloBanco /><span>Esta transação veio do banco. Valor, data, tipo e conta seguem o extrato; você pode mudar o título e a categoria.</span></div>}
       <div className={"grid grid-cols-2 gap-2 mb-4" + (doBanco ? " pointer-events-none opacity-50" : "")}>
         {["expense", "income"].map((t) => (
           <button key={t} onClick={() => changeTipo(t)} disabled={doBanco}
-                  className={"rounded-xl py-2.5 text-sm font-medium border transition " + (tipo === t ? (t === "income" ? "bg-[#7FBFA0]/15 border-[#7FBFA0]/50 text-[#7FBFA0]" : "bg-[#E0847F]/15 border-[#E0847F]/50 text-[#E0847F]") : "border-[#1E3D36] text-[#F1E9D8]/50")}>
+                  className={"rounded-xl py-2.5 text-sm font-medium border transition " + (tipo === t ? (t === "income" ? "bg-[#7FBFA0]/15 border-[#7FBFA0]/50 text-[#7FBFA0]" : "bg-[#E0847F]/15 border-[#E0847F]/50 text-[#E0847F]") : "border-[#1E3D36] text-[#F1E9D8]/60")}>
             {t === "income" ? "Receita" : "Despesa"}
           </button>
         ))}

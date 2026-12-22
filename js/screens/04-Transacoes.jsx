@@ -105,7 +105,7 @@ function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransa
   return (
     <div className="flex flex-col gap-5">
       <div className="rounded-2xl border border-[#1E3D36] bg-[#12241F] p-4 flex flex-wrap items-center gap-2">
-        <select value={periodo} onChange={(e) => setPeriodo(e.target.value)} className="bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2.5 py-2 text-sm outline-none">
+        <select aria-label="Período" value={periodo} onChange={(e) => setPeriodo(e.target.value)} className="bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2.5 py-2 text-sm outline-none">
           <option value="7">Últimos 7 dias</option><option value="15">Últimos 15 dias</option><option value="30">Últimos 30 dias</option><option value="60">Últimos 60 dias</option><option value="90">Últimos 90 dias</option><option value="365">Último ano</option><option value="tudo">Todo o período</option><option value="intervalo">Escolher datas…</option>
           <option value={mesAtual}>Este mês ({monthLabel()})</option>
           {mesFiltro && periodo !== mesAtual && <option value={periodo}>{nomeMes(new Date(mesFiltro.ano, mesFiltro.mes - 1, 1))}</option>}
@@ -119,15 +119,15 @@ function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransa
             {intervaloInvertido && <span role="alert" className="text-[#E0847F] text-xs">A data inicial é depois da final.</span>}
           </div>
         )}
-        <select value={fOrigem} onChange={(e) => setFOrigem(e.target.value)} className="bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2.5 py-2 text-sm outline-none">
+        <select aria-label="Origem" value={fOrigem} onChange={(e) => setFOrigem(e.target.value)} className="bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2.5 py-2 text-sm outline-none">
           <option value="todas">Todas as origens</option>
           <optgroup label="Contas">{contas.map((c) => <option key={"c" + c.id} value={"conta:" + c.id}>{c.nome}</option>)}</optgroup>
           <optgroup label="Cartões">{cartoes.map((c) => <option key={"k" + c.id} value={"cartao:" + c.id}>{c.nome}</option>)}</optgroup>
         </select>
-        <select value={fTipo} onChange={(e) => setFTipo(e.target.value)} className="bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2.5 py-2 text-sm outline-none">
+        <select aria-label="Tipo" value={fTipo} onChange={(e) => setFTipo(e.target.value)} className="bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2.5 py-2 text-sm outline-none">
           <option value="todas">Entradas e saídas</option><option value="income">Entradas</option><option value="expense">Saídas</option>
         </select>
-        <select value={fCategoria} onChange={(e) => setFCategoria(e.target.value)} className="bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2.5 py-2 text-sm outline-none">
+        <select aria-label="Categoria" value={fCategoria} onChange={(e) => setFCategoria(e.target.value)} className="bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2.5 py-2 text-sm outline-none">
           <option value="todas">Todas as categorias</option>
           {Object.entries(cats).map(([k, c]) => <option key={k} value={k}>{c.label}</option>)}
         </select>
@@ -152,18 +152,18 @@ function TransacoesScreen({ contas, cartoes, categorias, transacoes, onAddTransa
             <div key={t.id} data-data={t.data} className="flex items-center gap-3 px-3 py-3 hover:bg-white/[0.02] transition">
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 min-w-0"><span className="text-sm truncate">{t.titulo}</span>{t.sincronizada && <SeloBanco />}</div>
-                <div className="flex items-center gap-2 mt-1 flex-wrap text-xs text-[#F1E9D8]/50">
+                <div className="flex items-center gap-2 mt-1 flex-wrap text-xs text-[#F1E9D8]/60">
                   <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: cat.color }} />{cat.label}</span>
                   <span>· {formatDate(t.data)}</span><span>· {originName(t)}</span>
                 </div>
               </div>
               <div className="text-sm font-semibold tabular-nums shrink-0" style={{ color: positive ? "#7FBFA0" : "#E0847F" }}>{positive ? "+" : "-"}{formatMoney(t.valor)}</div>
-              <button onClick={() => setModal(t)} aria-label="Editar transação" className="text-[#F1E9D8]/40 hover:text-[#D4AF6A] transition p-1"><Icon name="pencil" className="w-4 h-4" /></button>
+              <button onClick={() => setModal(t)} aria-label="Editar transação" className="text-[#F1E9D8]/60 hover:text-[#D4AF6A] transition p-1"><Icon name="pencil" className="w-4 h-4" /></button>
               <DeleteButton onConfirm={() => onDeleteTransacao(t)} />
             </div>
           );
         })}
-        {filtered.length === 0 && <div className="p-5 text-sm text-[#F1E9D8]/40">Nenhuma transação com esses filtros.{transacoes.length > 0 && periodo !== "tudo" ? " Escolha \"Todo o período\" para ver as mais antigas." : ""}</div>}
+        {filtered.length === 0 && <div className="p-5 text-sm text-[#F1E9D8]/60">Nenhuma transação com esses filtros.{transacoes.length > 0 && periodo !== "tudo" ? " Escolha \"Todo o período\" para ver as mais antigas." : ""}</div>}
       </div>
       {modal && <TransactionModal initial={modal === "new" ? null : modal} contas={contas} cartoes={cartoes} categorias={categorias} onClose={() => setModal(null)}
         onSave={async (data) => { const ok = modal === "new" ? await onAddTransacao(data) : await onUpdateTransacao(modal, data); if (ok) setModal(null); }} />}

@@ -1,7 +1,7 @@
 /* ================= componentes compartilhados ================= */
 const INPUT_CLS = "w-full bg-[#0D1917] border border-[#1E3D36] rounded-lg px-3 py-2.5 text-sm outline-none focus:border-[#D4AF6A]/60";
 function Field({ label, children }) {
-  return <div className="mb-4"><label className="block text-xs text-[#F1E9D8]/50 mb-1.5">{label}</label>{children}</div>;
+  return <div className="mb-4"><label className="block text-xs text-[#F1E9D8]/60 mb-1.5">{label}</label>{children}</div>;
 }
 function ProgressBar({ pct, color }) {
   const w = Math.max(0, Math.min(100, pct || 0));
@@ -29,7 +29,7 @@ function DeleteButton({ onConfirm }) {
   return armed || enviando ? (
     <button disabled={enviando} onClick={() => enviar(async () => { await onConfirm(); setArmed(false); })} className="text-xs font-semibold text-[#E0847F] px-2 py-1 rounded-lg bg-[#E0847F]/15 shrink-0 disabled:opacity-50">{enviando ? "Excluindo…" : "Confirmar"}</button>
   ) : (
-    <button onClick={() => setArmed(true)} aria-label="Excluir" className="text-[#F1E9D8]/40 hover:text-[#E0847F] transition p-1 shrink-0"><Icon name="trash" className="w-4 h-4" /></button>
+    <button onClick={() => setArmed(true)} aria-label="Excluir" className="text-[#F1E9D8]/60 hover:text-[#E0847F] transition p-1 shrink-0"><Icon name="trash" className="w-4 h-4" /></button>
   );
 }
 /* Aviso no canto da tela. message = { texto, erro }: erro mostra o ícone e a cor de alerta. */
@@ -80,7 +80,7 @@ function ModalShell({ title, onClose, children }) {
            className="w-full max-w-md rounded-2xl border border-[#1E3D36] bg-[#12241F] p-6 max-h-[90vh] overflow-y-auto" role="dialog" aria-modal="true">
         <div className="flex items-center justify-between mb-5">
           <div className="text-base font-semibold">{title}</div>
-          <button onClick={onClose} aria-label="Fechar" className="text-[#F1E9D8]/45 hover:text-[#F1E9D8] transition"><Icon name="x" className="w-5 h-5" /></button>
+          <button onClick={onClose} aria-label="Fechar" className="text-[#F1E9D8]/60 hover:text-[#F1E9D8] transition"><Icon name="x" className="w-5 h-5" /></button>
         </div>
         {children}
       </div>
@@ -119,7 +119,7 @@ function CampoValor({ valor, onChange, passo = 1, negativo = false, className = 
     else if (e.key === "ArrowDown") { e.preventDefault(); somar(-passo); }
     if (resto.onKeyDown) resto.onKeyDown(e);
   };
-  const seta = "flex-1 flex items-center justify-center text-[#F1E9D8]/45 hover:text-[#D4AF6A] hover:bg-white/[0.04] transition";
+  const seta = "flex-1 flex items-center justify-center text-[#F1E9D8]/60 hover:text-[#D4AF6A] hover:bg-white/[0.04] transition";
   return (
     <div className="relative">
       <input {...resto} type="text" inputMode="decimal" autoComplete="off" value={valor ?? ""} onChange={(e) => onChange(limpar(e.target.value))} onKeyDown={teclas}
@@ -161,7 +161,7 @@ function CampoData({ valor, onChange, className = INPUT_CLS }) {
     <div className="relative">
       <input type="text" inputMode="numeric" placeholder="DD/MM/AAAA" value={texto} onChange={(e) => digitar(e.target.value)} maxLength={10}
              className={className + " pr-9 tabular-nums" + (invalida ? " border-[#E0847F]/60" : "")} aria-invalid={invalida || undefined} />
-      <button type="button" onClick={abrirCalendario} aria-label="Abrir calendário" className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 text-[#F1E9D8]/45 hover:text-[#D4AF6A] transition">
+      <button type="button" onClick={abrirCalendario} aria-label="Abrir calendário" className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 text-[#F1E9D8]/60 hover:text-[#D4AF6A] transition">
         <Icon name="calendar" className="w-4 h-4" />
       </button>
       <input ref={seletor} type="date" tabIndex={-1} aria-hidden="true" value={valor || ""} onChange={(e) => { setTexto(isoParaBR(e.target.value)); onChange(e.target.value); }}

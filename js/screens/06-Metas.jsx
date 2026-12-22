@@ -56,27 +56,27 @@ function GoalRow({ meta, contas, onEdit, onDelete, onDeposit }) {
             <span className="text-sm font-medium">{meta.titulo}</span>
             <span className="text-[10px] font-medium rounded-full px-2 py-0.5" style={pStyle}>{meta.prioridade}</span>
           </div>
-          <div className="text-xs text-[#F1E9D8]/50 mt-1 tabular-nums">{formatMoney(meta.valorAtual)} de {formatMoney(meta.valorAlvo)} · faltam {formatMoney(restante)} · até {formatDate(meta.dataLimite)}</div>
+          <div className="text-xs text-[#F1E9D8]/60 mt-1 tabular-nums">{formatMoney(meta.valorAtual)} de {formatMoney(meta.valorAlvo)} · faltam {formatMoney(restante)} · até {formatDate(meta.dataLimite)}</div>
         </div>
         <div className="flex items-center gap-1">
-          <button onClick={onEdit} aria-label="Editar meta" className="text-[#F1E9D8]/40 hover:text-[#D4AF6A] transition p-1"><Icon name="pencil" className="w-4 h-4" /></button>
+          <button onClick={onEdit} aria-label="Editar meta" className="text-[#F1E9D8]/60 hover:text-[#D4AF6A] transition p-1"><Icon name="pencil" className="w-4 h-4" /></button>
           <DeleteButton onConfirm={onDelete} />
         </div>
       </div>
       <div className="mt-3"><ProgressBar pct={pct} color="#D4AF6A" /></div>
       <div className="flex flex-wrap items-center gap-1.5 mt-3">
-        <select value={origem} onChange={(e) => setOrigem(e.target.value)} className="bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2 py-1.5 text-xs outline-none">
+        <select aria-label="Conta do aporte" value={origem} onChange={(e) => setOrigem(e.target.value)} className="bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2 py-1.5 text-xs outline-none">
           {contas.map((c) => <option key={c.id} value={"conta:" + c.id}>{c.nome}</option>)}
         </select>
-        <CampoValor compacto placeholder="Valor" valor={valor} onChange={setValor} onKeyDown={(e) => e.key === "Enter" && submit()}
+        <CampoValor compacto aria-label="Valor do aporte" placeholder="Valor" valor={valor} onChange={setValor} onKeyDown={(e) => e.key === "Enter" && submit()}
                className="w-28 bg-[#0D1917] border border-[#1E3D36] rounded-lg px-2 py-1.5 text-xs tabular-nums outline-none" />
         <button onClick={submit} disabled={enviando || !origem} title={!origem ? "Cadastre uma conta para fazer aportes" : undefined} className="text-xs font-semibold rounded-lg px-2.5 py-1.5 bg-[#D4AF6A]/15 text-[#D4AF6A] disabled:opacity-50">{enviando ? "Enviando…" : "Aporte rápido"}</button>
-        <button onClick={() => setShowHist((s) => !s)} className="text-xs text-[#F1E9D8]/45 ml-auto">{showHist ? "Ocultar" : "Ver"} histórico ({meta.aportes.length})</button>
+        <button onClick={() => setShowHist((s) => !s)} className="text-xs text-[#F1E9D8]/60 ml-auto">{showHist ? "Ocultar" : "Ver"} histórico ({meta.aportes.length})</button>
       </div>
       {showHist && (
         <div className="mt-2 pl-1 border-l-2 border-[#1E3D36] flex flex-col gap-1">
           {meta.aportes.slice().reverse().map((a, i) => (
-            <div key={i} className="text-xs text-[#F1E9D8]/50 pl-2 flex justify-between"><span>{formatDate(a.data)}</span><span className="tabular-nums">{formatMoney(a.valor)}</span></div>
+            <div key={i} className="text-xs text-[#F1E9D8]/60 pl-2 flex justify-between"><span>{formatDate(a.data)}</span><span className="tabular-nums">{formatMoney(a.valor)}</span></div>
           ))}
         </div>
       )}
@@ -122,7 +122,7 @@ function MetasScreen({ metas, contas, categorias, onSaveMeta, onDeleteMeta, onDe
       </div>
       <div className="rounded-2xl border border-[#1E3D36] bg-[#12241F] divide-y divide-[#1E3D36]/60">
         {metas.map((m) => <GoalRow key={m.id} meta={m} contas={contas} onEdit={() => setModal(m)} onDelete={() => onDeleteMeta(m.id)} onDeposit={onDeposit} />)}
-        {metas.length === 0 && <div className="p-5 text-sm text-[#F1E9D8]/40">Nenhuma meta cadastrada.</div>}
+        {metas.length === 0 && <div className="p-5 text-sm text-[#F1E9D8]/60">Nenhuma meta cadastrada.</div>}
       </div>
       {modal && <GoalModal initial={modal === "new" ? null : modal} categorias={categorias} onClose={() => setModal(null)} onSave={async (d) => { if (await onSaveMeta(d)) setModal(null); }} />}
     </div>

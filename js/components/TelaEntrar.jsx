@@ -23,7 +23,7 @@ function TelaEntrar({ aviso, onEntrou }) {
     tentar("conta", () => (modo === "entrar" ? api.auth.entrar(email, senha) : api.auth.cadastrar(email, senha)));
   };
   const abaCls = (ativa) => "flex-1 py-2 rounded-lg text-sm font-medium transition-colors " +
-    (ativa ? "bg-[#D4AF6A]/15 text-[#D4AF6A]" : "text-[#F1E9D8]/55 hover:text-[#F1E9D8]/80");
+    (ativa ? "bg-[#D4AF6A]/15 text-[#D4AF6A]" : "text-[#F1E9D8]/60 hover:text-[#F1E9D8]/80");
 
   return (
     <div className="min-h-screen flex items-center justify-center px-5 py-10">
@@ -40,27 +40,27 @@ function TelaEntrar({ aviso, onEntrou }) {
           </div>
           <form onSubmit={enviar} className="space-y-3">
             <div>
-              <label htmlFor="entrar-email" className="block text-xs text-[#F1E9D8]/50 mb-1.5">Email</label>
+              <label htmlFor="entrar-email" className="block text-xs text-[#F1E9D8]/60 mb-1.5">Email</label>
               <input id="entrar-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={INPUT_CLS} />
             </div>
             <div>
-              <label htmlFor="entrar-senha" className="block text-xs text-[#F1E9D8]/50 mb-1.5">Senha</label>
+              <label htmlFor="entrar-senha" className="block text-xs text-[#F1E9D8]/60 mb-1.5">Senha</label>
               <input id="entrar-senha" type="password" autoComplete={modo === "entrar" ? "current-password" : "new-password"} required
                      minLength={modo === "cadastro" ? 8 : undefined} value={senha} onChange={(e) => setSenha(e.target.value)} className={INPUT_CLS} />
             </div>
-            {modo === "cadastro" && <div className="text-xs text-[#F1E9D8]/45">Pelo menos 8 caracteres. Sua conta começa vazia, com o orçamento montado.</div>}
+            {modo === "cadastro" && <div className="text-xs text-[#F1E9D8]/60">Pelo menos 8 caracteres. Sua conta começa vazia, com o orçamento montado.</div>}
             {erro && <div role="alert" className="text-sm text-[#E0847F]">{erro}</div>}
             <button type="submit" disabled={!!enviando}
                     className="w-full rounded-xl bg-[#D4AF6A] text-[#0D1917] font-semibold py-2.5 text-sm hover:brightness-110 disabled:opacity-60">
               {enviando === "conta" ? "Aguarde…" : modo === "entrar" ? "Entrar" : "Criar conta e entrar"}
             </button>
           </form>
-          <div className="flex items-center gap-3 text-xs text-[#F1E9D8]/35"><div className="flex-1 h-px bg-[#1E3D36]" />ou<div className="flex-1 h-px bg-[#1E3D36]" /></div>
+          <div className="flex items-center gap-3 text-xs text-[#F1E9D8]/60"><div className="flex-1 h-px bg-[#1E3D36]" />ou<div className="flex-1 h-px bg-[#1E3D36]" /></div>
           <button type="button" disabled={!!enviando} onClick={() => tentar("visitante", () => api.auth.visitante())}
                   className="w-full rounded-xl border border-[#D4AF6A]/50 text-[#D4AF6A] font-semibold py-2.5 text-sm hover:bg-[#D4AF6A]/10 disabled:opacity-60">
             {enviando === "visitante" ? "Preparando os dados de exemplo…" : "Entrar como visitante"}
           </button>
-          <div className="text-xs text-center text-[#F1E9D8]/45">Sem cadastro: você recebe dados fictícios, que são apagados depois de 24 horas.</div>
+          <div className="text-xs text-center text-[#F1E9D8]/60">Sem cadastro: você recebe dados fictícios, que são apagados depois de 24 horas.</div>
         </div>
       </div>
     </div>

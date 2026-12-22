@@ -71,25 +71,25 @@ function ComprasPlanejadasScreen({ comprasPlanejadas, categorias, onSaveItem, on
           const cat = cats[it.categoria] || { label: it.categoria, color: "#9AA5A3" };
           const pStyle = priorityStyle(it.prioridade);
           return (
-            <div key={it.id} className={"flex items-center gap-3 p-4" + (it.comprado ? " opacity-[0.45]" : "")}>
-              <button onClick={() => onToggleComprado(it.id)} className={"w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition " + (it.comprado ? "bg-[#7FBFA0] border-[#7FBFA0] text-[#0D1917]" : "border-[#1E3D36] text-transparent")}>
+            <div key={it.id} className="flex items-center gap-3 p-4">
+              <button onClick={() => onToggleComprado(it.id)} aria-label={(it.comprado ? "Desmarcar " : "Marcar como comprado: ") + it.nome} aria-pressed={!!it.comprado} className={"w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition " + (it.comprado ? "bg-[#7FBFA0] border-[#7FBFA0] text-[#0D1917]" : "border-[#1E3D36] text-transparent")}>
                 <Icon name="check" className="w-3.5 h-3.5" strokeWidth={2.4} />
               </button>
               <div className="flex-1 min-w-0">
-                <div className={"text-sm truncate" + (it.comprado ? " line-through" : "")}>{it.nome}</div>
-                <div className="flex items-center gap-2 mt-1 flex-wrap text-xs text-[#F1E9D8]/50">
+                <div className={"text-sm truncate" + (it.comprado ? " line-through text-[#F1E9D8]/60" : "")}>{it.nome}</div>
+                <div className="flex items-center gap-2 mt-1 flex-wrap text-xs text-[#F1E9D8]/60">
                   <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: cat.color }} />{cat.label}</span>
                   <span>· {it.dataDesejada ? "até " + formatDate(it.dataDesejada) : "sem data"}</span>
                   <span className="text-[10px] font-medium rounded-full px-2 py-0.5" style={pStyle}>{it.prioridade}</span>
                 </div>
               </div>
               <div className="text-sm font-medium tabular-nums shrink-0">{it.valorEstimado == null ? "—" : formatMoney(it.valorEstimado)}</div>
-              <button onClick={() => setModal(it)} aria-label="Editar item" className="text-[#F1E9D8]/40 hover:text-[#D4AF6A] transition p-1"><Icon name="pencil" className="w-4 h-4" /></button>
+              <button onClick={() => setModal(it)} aria-label="Editar item" className="text-[#F1E9D8]/60 hover:text-[#D4AF6A] transition p-1"><Icon name="pencil" className="w-4 h-4" /></button>
               <DeleteButton onConfirm={() => onDeleteItem(it.id)} />
             </div>
           );
         })}
-        {sorted.length === 0 && <div className="p-5 text-sm text-[#F1E9D8]/40">Nenhum item planejado.</div>}
+        {sorted.length === 0 && <div className="p-5 text-sm text-[#F1E9D8]/60">Nenhum item planejado.</div>}
       </div>
       {modal && <PlannedItemModal initial={modal === "new" ? null : modal} categorias={categorias} onClose={() => setModal(null)} onSave={async (d) => { if (await onSaveItem(d)) setModal(null); }} />}
     </div>

@@ -24,7 +24,7 @@ function CardModal({ initial, onClose, onSave }) {
         <Field label="Limite total"><CampoValor valor={limiteTotal} onChange={setLimiteTotal} placeholder="0,00" className={INPUT_CLS + " tabular-nums"} /></Field>
         <Field label="Limite utilizado"><CampoValor valor={limiteUsado} onChange={setLimiteUsado} className={INPUT_CLS + " tabular-nums"} /></Field>
       </div>
-      {initial?.sincronizada && <div className="text-xs text-[#F1E9D8]/45 -mt-2 mb-4">Este cartão vem do banco: o limite total e o utilizado são atualizados a cada sincronização. Nome, fechamento e vencimento ficam como você deixar.</div>}
+      {initial?.sincronizada && <div className="text-xs text-[#F1E9D8]/60 -mt-2 mb-4">Este cartão vem do banco: o limite total e o utilizado são atualizados a cada sincronização. Nome, fechamento e vencimento ficam como você deixar.</div>}
       <div className="grid grid-cols-2 gap-3">
         <Field label="Dia de fechamento"><input type="number" min="1" max="31" value={fechamento} onChange={(e) => setFechamento(e.target.value)} className={INPUT_CLS} /></Field>
         <Field label="Dia de vencimento"><input type="number" min="1" max="31" value={vencimento} onChange={(e) => setVencimento(e.target.value)} className={INPUT_CLS} /></Field>
@@ -79,24 +79,24 @@ function CartoesScreen({ cartoes, transacoes, onSaveCartao, onDeleteCartao }) {
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-2 text-sm font-medium"><Icon name="card" className="w-4 h-4" />{c.nome}{c.sincronizada && <SeloBanco titulo="Limite usado atualizado pela sincronização com o banco" />}</div>
                 <div className="flex items-center gap-1">
-                  <button onClick={() => setModal(c)} aria-label="Editar cartão" className="text-[#F1E9D8]/40 hover:text-[#D4AF6A] transition p-1"><Icon name="pencil" className="w-4 h-4" /></button>
+                  <button onClick={() => setModal(c)} aria-label="Editar cartão" className="text-[#F1E9D8]/60 hover:text-[#D4AF6A] transition p-1"><Icon name="pencil" className="w-4 h-4" /></button>
                   <DeleteButton onConfirm={() => onDeleteCartao(c.id)} />
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-3 mb-4 text-sm">
-                <div><div className="text-xs text-[#F1E9D8]/50">Limite total</div><div className="font-semibold tabular-nums">{formatMoney(c.limiteTotal)}</div></div>
-                <div><div className="text-xs text-[#F1E9D8]/50">Utilizado</div><div className="font-semibold tabular-nums" style={{ color: "#E0847F" }}>{formatMoney(c.limiteUsado)}</div></div>
-                <div><div className="text-xs text-[#F1E9D8]/50">Disponível</div><div className="font-semibold tabular-nums" style={{ color: disponivel >= 0 ? "#7FBFA0" : "#E0847F" }}>{formatMoney(disponivel)}</div></div>
+                <div><div className="text-xs text-[#F1E9D8]/60">Limite total</div><div className="font-semibold tabular-nums">{formatMoney(c.limiteTotal)}</div></div>
+                <div><div className="text-xs text-[#F1E9D8]/60">Utilizado</div><div className="font-semibold tabular-nums" style={{ color: "#E0847F" }}>{formatMoney(c.limiteUsado)}</div></div>
+                <div><div className="text-xs text-[#F1E9D8]/60">Disponível</div><div className="font-semibold tabular-nums" style={{ color: disponivel >= 0 ? "#7FBFA0" : "#E0847F" }}>{formatMoney(disponivel)}</div></div>
               </div>
               <ProgressBar pct={pct} color={barColor} />
-              <div className="mt-2 flex items-center justify-between text-xs text-[#F1E9D8]/45">
+              <div className="mt-2 flex items-center justify-between text-xs text-[#F1E9D8]/60">
                 <span>Fecha dia {c.fechamento} · Vence dia {c.vencimento}</span>
                 <span className="tabular-nums">{Math.round(pct)}% usado</span>
               </div>
             </div>
           );
         })}
-        {cartoes.length === 0 && <div className="text-sm text-[#F1E9D8]/40">Nenhum cartão cadastrado.</div>}
+        {cartoes.length === 0 && <div className="text-sm text-[#F1E9D8]/60">Nenhum cartão cadastrado.</div>}
       </div>
       {modal && <CardModal initial={modal === "new" ? null : modal} onClose={() => setModal(null)} onSave={async (d) => { if (await onSaveCartao(d)) setModal(null); }} />}
     </div>
