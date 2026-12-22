@@ -84,6 +84,17 @@ async function novaTransacao(pagina, titulo, valor) {
   await pagina.getByText("Transação adicionada.").waitFor({ timeout: 5000 });
 }
 
+
+// Acessibilidade: roda o axe-core (regras WCAG 2.1 A e AA) na página e devolve as violações
+// sérias e críticas. Sem o pacote axe-core instalado, o passo é pulado.
+const AXE = path.join(LIBS, "axe-core", "axe.min.js");
+async function violacoesAxe(pagina, onde) {
+  await pagina.addScriptTag({ path: AXE });
+  const r = await pagina.evaluate(() => axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] }));
+  return r.violations.filter((v) => ["serious", "critical"].includes(v.impact))
+    .map((v) => `${onde}: ${v.id} (${v.impact}, ${v.nodes.length}x) ${v.nodes[0].target.join(" ")}`);
+}
+
 const navegador = await chromium.launch({ executablePath: CHROME, args: ["--host-resolver-rules=MAP caio-demo.github.io 127.0.0.1:8098"] });
 
 // ------------------------------------------------------------------ modo pessoal
@@ -193,6 +204,17 @@ await passo("API com login: criar conta, sair, senha errada e entrar de novo", a
   await pagina.reload(); // token inválido: volta para a tela de entrar, sem quebrar
   await pagina.getByRole("button", { name: "Entrar como visitante" }).waitFor({ timeout: 15000 });
   esperar(erros.length === 0, "erros no console: " + erros.join(" | "));
+  await ctx.close();
+});
+if (existsSync(AXE)) await passo("Acessibilidade (axe, WCAG 2.1 AA): tela de entrar sem violações sérias", async () => {
+  const ctx = await navegador.newContext();
+  const { pagina } = await prepararPagina(ctx);
+  await pagina.goto("http://localhost:8096/");
+  await pagina.getByRole("button", { name: "Entrar como visitante" }).waitFor({ timeout: 15000 });
+  const v = [...await violacoesAxe(pagina, "entrar")];
+  await pagina.getByRole("tab", { name: "Criar conta" }).click();
+  v.push(...await violacoesAxe(pagina, "criar conta"));
+  esperar(v.length === 0, v.join(" | "));
   await ctx.close();
 });
 servidorDemo.kill();
@@ -330,6 +352,24 @@ await passo("Transações: filtro por intervalo de datas", async () => {
   await caixa.getByText("A data inicial é depois da final.").waitFor({ timeout: 3000 });
   esperar(erros.length === 0, "erros no console: " + erros.join(" | "));
   await ctx.close();
+});
+if (existsSync(AXE)) await passo("Acessibilidade (axe, WCAG 2.1 AA): as 8 telas da demo sem violações sérias (computador e celular)", async () => {
+  const v = [];
+  for (const [nome, viewport] of [["pc", { width: 1366, height: 900 }], ["celular", { width: 390, height: 844 }]]) {
+    const ctx = await navegador.newContext({ viewport });
+    const { pagina } = await prepararPagina(ctx);
+    await pagina.goto(URL_DEMO);
+    await pagina.getByText("Demonstração com dados fictícios").waitFor({ timeout: 15000 });
+    for (const tela of TELAS) {
+      if (nome === "celular") await pagina.getByRole("button", { name: "Abrir menu" }).click();
+      await pagina.locator("nav button", { hasText: tela }).click();
+      await pagina.locator(".titulo-anim", { hasText: tela }).waitFor({ timeout: 5000 });
+      await pagina.waitForTimeout(400);
+      v.push(...await violacoesAxe(pagina, `${tela} (${nome})`));
+    }
+    await ctx.close();
+  }
+  esperar(v.length === 0, v.join(" | "));
 });
 if (process.env.FOTOS) await passo("Demo: fotos de todas as telas (computador e celular) em " + process.env.FOTOS, async () => {
   for (const [nome, viewport] of [["pc", { width: 1366, height: 900 }], ["celular", { width: 390, height: 844 }]]) {
