@@ -66,6 +66,28 @@ jobs:
           name: cobertura
           path: coverage.xml
 
+  compatibilidade:  # o uso pessoal roda no Windows (py servidor.py); outras versões do Python
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, python: "3.12" }
+          - { os: ubuntu-latest, python: "3.11" }
+          - { os: ubuntu-latest, python: "3.13" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt -r analytics/requirements.txt
+      - name: pytest (v1 e v2 no SQLite)
+        run: python -m pytest -q -p no:cacheprovider
+      - name: A v1 só com a biblioteca padrão do Python
+        run: python -m unittest discover -s tests -p "test_servidor.py"
+
   navegador:
     runs-on: ubuntu-latest
     steps:
@@ -138,7 +160,7 @@ jobs:
 
   selo:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [lint, testes, navegador, docker, analytics]
+    needs: [lint, testes, compatibilidade, navegador, docker, analytics]
     runs-on: ubuntu-latest
     permissions:
       contents: write
