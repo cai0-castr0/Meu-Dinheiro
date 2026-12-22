@@ -364,8 +364,15 @@ if (existsSync(AXE)) await passo("Acessibilidade (axe, WCAG 2.1 AA): as 8 telas 
       if (nome === "celular") await pagina.getByRole("button", { name: "Abrir menu" }).click();
       await pagina.locator("nav button", { hasText: tela }).click();
       await pagina.locator(".titulo-anim", { hasText: tela }).waitFor({ timeout: 5000 });
+      await pagina.mouse.move(0, 0);
       await pagina.waitForTimeout(400);
       v.push(...await violacoesAxe(pagina, `${tela} (${nome})`));
+      const legenda = pagina.locator("div.text-xs:has(> span.w-9)"); // legenda dos gráficos: com o mouse em cima, as outras se apagam
+      if (await legenda.count()) {
+        await legenda.first().hover();
+        await pagina.waitForTimeout(300);
+        v.push(...await violacoesAxe(pagina, `${tela} (${nome}, mouse na legenda)`));
+      }
     }
     await ctx.close();
   }

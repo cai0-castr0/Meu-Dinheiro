@@ -392,9 +392,10 @@ function BarraSegmentada({ segmentos, formatar = formatMoney, vazio, titulo = "G
       </div>
       <div className={"grid grid-cols-1 gap-x-5 gap-y-2 mt-4" + (segmentos.length > 3 ? " sm:grid-cols-2" : "")}>
         {segmentos.map((s, i) => (
-          <div key={i} className={"flex items-center gap-2 text-xs transition-opacity " + (ativo !== null && ativo !== i ? "opacity-75" : "")} onMouseEnter={() => setAtivo(i)} onMouseLeave={() => setAtivo(null)}>
-            <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: s.cor }} />
-            <span className="flex-1 min-w-0 truncate text-[#F1E9D8]/70">{s.rotulo}</span>
+          <div key={i} className="flex items-center gap-2 text-xs" onMouseEnter={() => setAtivo(i)} onMouseLeave={() => setAtivo(null)}>
+            {/* destaque pelo marcador e pelo nome (o texto nunca fica apagado: contraste mínimo de 4,5:1) */}
+            <span className="w-2.5 h-2.5 rounded-sm shrink-0 transition-opacity" style={{ background: s.cor, opacity: ativo !== null && ativo !== i ? 0.45 : 1 }} />
+            <span className={"flex-1 min-w-0 truncate " + (ativo === i ? "text-[#F1E9D8]" : "text-[#F1E9D8]/70")}>{s.rotulo}</span>
             <span className="tabular-nums font-medium">{formatar(Math.max(0, s.valor))}</span>
             <span className="tabular-nums text-[#F1E9D8]/60 w-9 text-right">{formatPct((Math.max(0, s.valor) / total) * 100)}</span>
           </div>
