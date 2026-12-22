@@ -36,4 +36,4 @@ achou e corrigiu 28 problemas, demo pública sem custo e sem login, e tudo repro
 **Stack.** React, Python, FastAPI, Pydantic, SQLAlchemy, Alembic, SQLite, PostgreSQL, sql.js,
 pandas, DuckDB, Parquet, Prefect, Streamlit, Docker, GitHub Actions, pytest, Playwright.
 
-Links: [demo](https://cai0-castr0.github.io/Meu-Dinheiro/) · [código](https://github.com/cai0-castr0/Meu-Dinheiro)
+Links: [demo](https://cai0-castr0.github.io/Meu-Dinheiro/) · [painel de dados](https://meu-dinheiro-painel.streamlit.app/) · [código](https://github.com/cai0-castr0/Meu-Dinheiro)

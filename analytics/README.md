@@ -68,8 +68,10 @@ conflita com o nome do schema) ou uma URL do PostgreSQL. `analytics/saida/` não
 - O workflow [Analytics diário](../.github/workflows/analytics.yml) roda o mesmo fluxo do Prefect
   todo dia no GitHub Actions e grava o `dw` em Parquet e DuckDB no branch `analytics-publicado`.
 - Sem `MD_ANALYTICS_FONTE`, o painel lê esses Parquet; se não conseguir, faz o ETL na hora a partir do seed.
-- O painel pode ser publicado no **Streamlit Community Cloud** (entrada com a conta do GitHub):
+- O painel está no ar em https://meu-dinheiro-painel.streamlit.app/, publicado no **Streamlit Community Cloud**:
   app `analytics/painel.py`, branch `main`; ele instala `analytics/requirements.txt`.
+- Depois de 12 horas sem visitas o Streamlit coloca o painel para dormir; qualquer visitante pode
+  acordá-lo pelo botão que aparece na página.
 - O Prefect não tem hospedagem gratuita simples para isto; ele fica reproduzível pelo `docker compose`.
 
 ## Previsão

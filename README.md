@@ -12,7 +12,8 @@ contêineres e uma camada de engenharia de dados com warehouse, orquestração e
 |---|---|---|
 | **Painel** (demo no navegador) | https://cai0-castr0.github.io/Meu-Dinheiro/ | abre direto, sem login; SQLite em WebAssembly com dados fictícios |
 | **API com login e visitante** | `docker compose up` | FastAPI + PostgreSQL; "Entrar como visitante" cria uma conta de 24 h |
-| **Analytics** | `docker compose -f analytics/docker-compose.yml up --build` | warehouse + Prefect + painel Streamlit |
+| **Analytics** (painel de dados) | https://meu-dinheiro-painel.streamlit.app/ | abre direto, sem login; Streamlit lendo os Parquet que o GitHub Actions gera todo dia, com dados fictícios |
+| **Analytics completo** | `docker compose -f analytics/docker-compose.yml up --build` | warehouse + Prefect + painel Streamlit |
 
 <p>
   <img src="docs/captura-computador.png" alt="Visão geral do painel no computador" width="72%">
@@ -440,7 +441,8 @@ com dados **fictícios** do seed: ETL em pandas para um esquema estrela (`dw`) e
 Parquet ou DuckDB; orquestração com **Prefect** (retry, logs, execução diária); 8 consultas SQL
 com CTEs e funções de janela em `analytics/sql/`; previsão de gastos com backtest; e um painel
 **Streamlit**. Tudo sobe com `docker compose -f analytics/docker-compose.yml up --build`, e um
-workflow diário do GitHub Actions publica o resultado no branch `analytics-publicado`.
+workflow diário do GitHub Actions publica o resultado no branch `analytics-publicado`, que é de onde o
+[painel publicado](https://meu-dinheiro-painel.streamlit.app/) lê.
 
 <img src="docs/analytics-painel.png" alt="Painel do Meu Dinheiro Analytics" width="70%">
 

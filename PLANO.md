@@ -245,7 +245,7 @@ Fonte: o banco de **dados sintéticos** gerado pelo `seed`. Nunca dados reais.
 - [x] Orquestração com **Prefect** (escolha do Caio) no Docker Compose: execução diária, retry e logs. Isso roda **local**, para demonstrar a habilidade.
 - [x] Versão gratuita e publicada do pipeline: um workflow agendado do **GitHub Actions** (cron) executa o mesmo ETL e grava o resultado em Parquet ou DuckDB.
 - [x] Consultas SQL analíticas (window functions, CTEs) versionadas em `analytics/sql/`.
-- [ ] Dashboard público e gratuito em **Streamlit** (escolha do Caio; Streamlit Community Cloud, a confirmar se continua gratuito e sem cartão) lendo os dados do ETL. Gráficos: gasto por categoria, evolução mensal, receita × despesa, uso do limite dos cartões, progresso das metas.
+- [x] Dashboard público e gratuito em **Streamlit** (escolha do Caio; Streamlit Community Cloud, a confirmar se continua gratuito e sem cartão) lendo os dados do ETL. Gráficos: gasto por categoria, evolução mensal, receita × despesa, uso do limite dos cartões, progresso das metas.
 - [x] Opcional: previsão simples de gastos do próximo mês, com métricas explicadas.
 - [x] Prefect não tem hospedagem gratuita fácil para este caso: publicar prints e GIFs no README e manter o `docker compose up` como forma de reproduzir.
 
@@ -253,7 +253,7 @@ Fonte: o banco de **dados sintéticos** gerado pelo `seed`. Nunca dados reais.
 
 > *Feito (21/12/2026, branch `fase-7-analytics`):* tudo em `analytics/` (veja `analytics/README.md`). O ETL lê o banco da API v2 gerado pelo seed (recusa `dados/`), limpa e monta o esquema estrela com as cinco tabelas pedidas (as cinco de uma vez, já que eram pequenas) mais duas fotografias do dia (`foto_cartao`, `foto_meta`) para os gráficos de cartões e metas; valores em centavos; chaves validadas antes da carga e criadas como restrições no PostgreSQL e no DuckDB. Prefect 3: tarefas com retry só para falha passageira, logs e agendamento diário às 6h de Brasília. `docker compose -f analytics/docker-compose.yml up --build` sobe warehouse, Prefect, pipeline e painel (verificado no CI, que confere o warehouse carregado e a execução registrada no Prefect). Workflow `Analytics diário` (cron) grava Parquet + DuckDB no branch `analytics-publicado` (só roda depois do merge na `main`). 8 consultas SQL com CTEs e janelas, testadas iguais no DuckDB e no PostgreSQL. Previsão com 3 métodos escolhidos por backtest (MAE/MAPE). Print do painel em `docs/analytics-painel.png`.
 >
-> **Falta você:** publicar o painel no Streamlit Community Cloud exige entrar lá com a sua conta do GitHub (gratuito e, pelo que consta hoje, sem cartão; confirme na hora de criar). É só apontar para `analytics/painel.py` na `main` depois do merge. Até lá, o item do dashboard público fica em aberto.
+> *Painel publicado (22/12/2026):* o Caio publicou `analytics/painel.py` no Streamlit Community Cloud, em https://meu-dinheiro-painel.streamlit.app/. Conferido no ar: abre sem login, lê os Parquet do branch `analytics-publicado` e os números batem com eles. O Streamlit criou sozinho o `.devcontainer/devcontainer.json`, que só serve para abrir o projeto no Codespaces.
 
 ### Fase 8: Documentação e vitrine
 - [x] README com: o que é, links das demos, GIFs, diagrama de arquitetura, stack, como rodar, como testar.
