@@ -35,6 +35,12 @@ def test_centavos_ida_e_volta(valor):
     assert para_centavos(str(valor)) == centavos == para_centavos(float(valor))
 
 
+def test_centavos_meio_centavo_arredonda_para_cima():
+    # 0.285 em ponto flutuante é 0.28499999...; passar por texto evita perder o meio centavo
+    assert para_centavos(0.285) == para_centavos("0.285") == 29
+    assert para_centavos(-0.285) == -29 and para_centavos(1.005) == 101
+
+
 @given(reais_2_casas, reais_2_casas)
 def test_centavos_somam_sem_erro_de_ponto_flutuante(a, b):
     assert para_centavos(a) + para_centavos(b) == para_centavos(a + b)

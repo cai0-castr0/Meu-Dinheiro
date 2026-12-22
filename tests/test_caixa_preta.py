@@ -95,11 +95,18 @@ def _tx(servidor, ids, **campos):
     (0, False), (-0.01, False), (0.001, False), (0.01, True), ("0,01", True), ("13,40", True), (1, True),
     (999_999_999.99, True), (1_000_000_000, True), (1_000_000_000.01, False), (10_000_000_000, False),
     ("abc", False), ("", False), (None, False), (True, False), ([1], False), ("1e3", True),
+    ("nan", False), ("NaN", False), ("inf", False), ("-Infinity", False), ("1e400", False),
 ])
 def test_valor_limites(servidor, ids, valor, aceito):
     status, resposta = _tx(servidor, ids, valor=valor, tipo="income", categoria="salario")
     assert (status == 200) is aceito, (valor, status, resposta)
     assert status == 200 or (400 <= status < 500 and resposta.get("erro"))
+
+
+@pytest.mark.parametrize("valor", ["abc", "nan", "NaN", "inf", "-Infinity", True, [1], {"a": 1}])
+def test_valor_que_nao_e_numero_tem_mensagem_clara(servidor, ids, valor):
+    status, resposta = _tx(servidor, ids, valor=valor)
+    assert status == 400 and resposta["erro"] == "O campo 'valor' precisa ser um número."
 
 
 @pytest.mark.parametrize("titulo, aceito", [("", False), ("   ", False), ("A", True), ("x" * 120, True), ("x" * 121, False),
@@ -113,6 +120,7 @@ def test_titulo_limites(servidor, ids, titulo, aceito):
     ("1900-01-01", True), ("1899-12-31", False), ("2100-12-31", True), ("2101-01-01", False),
     ("2024-02-29", True), ("2026-02-29", False), ("2026-13-01", False), ("2026-12-32", False),
     ("01/12/2026", False), ("2026-1-1", False), ("", False), ("hoje", False),
+    ("20261201", False), ("2026-W49-1", False), ("2026-12-01T10:00", False),  # formatos que o Python aceitaria
 ])
 def test_data_limites(servidor, ids, data, aceito):
     status, _ = _tx(servidor, ids, data=data)
@@ -134,6 +142,17 @@ def test_dia_de_fechamento_e_vencimento(servidor, dia, aceito):
         corpo = {"nome": "Limites", "limiteTotal": 100, "limiteUsado": 0, "fechamento": 5, "vencimento": 12, campo: dia}
         status, _ = servidor.pedir("POST", "/cartoes", corpo)
         assert (status == 200) is aceito, (campo, dia, status)
+
+
+@pytest.mark.parametrize("enviado, gravado", [("13,40", 13.4), ("0,005", 0.01), ("13,445", 13.45), ("1,005", 1.0), ("1,0051", 1.01)])
+def test_arredondamento_de_fracao_de_centavo_igual_nos_tres(servidor, ids, enviado, gravado):
+    """Mais de 2 casas: arredonda como o round() do Python sobre o número em ponto flutuante. Por isso
+    1,005 vira 1,00 (1.005 é guardado como 1.00499...) e 13,445 vira 13,45. O painel só manda 2 casas;
+    o teste fixa o comportamento, que é o mesmo na v1, na v2 e na demo."""
+    status, nova = _tx(servidor, ids, valor=enviado)
+    assert status == 200
+    salva = next(t for t in servidor.pedir("GET", "/estado")[1]["transacoes"] if t["id"] == nova["id"])
+    assert salva["valor"] == gravado
 
 
 def test_saldo_acompanha_cada_lancamento(servidor, ids):
