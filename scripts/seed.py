@@ -10,8 +10,7 @@ Com a mesma semente e a mesma data de "hoje" o resultado é sempre idêntico.
 
 Coerência garantida:
 - o saldo de cada conta é o saldo inicial + receitas - despesas - aportes - faturas
-  de cartão pagas, e nunca fica negativo em nenhum momento da história (o esquema
-  atual não tem "pagamento de fatura"; o valor pago sai da conta e aparece só no resumo);
+  de cartão pagas, e nunca fica negativo em nenhum momento da história;
 - o valor guardado de cada meta é a soma dos aportes;
 - o limite usado de cada cartão é a soma das compras ainda não pagas (a fatura é paga
   no vencimento) e nunca passa do limite total;
@@ -37,7 +36,7 @@ from backend import banco  # noqa: E402
 
 PASTA_DADOS_REAIS = (RAIZ / "dados").resolve()
 
-TABELAS = ("configuracao", "contas", "cartoes", "categorias", "transacoes", "metas", "aportes_meta",
+TABELAS = ("configuracao", "contas", "cartoes", "categorias", "transacoes", "metas", "aportes_meta", "pagamentos_fatura",
            "compras_planejadas", "compras_rapidas")
 
 
@@ -167,8 +166,8 @@ class _Gerador:
         return True
 
     def pagar_fatura(self, cartao_id, dia):
-        """No vencimento, paga as compras até o último fechamento. O esquema atual não tem
-        pagamento de fatura, então ele não vira transação: só sai da conta (fica em faturas_pagas)."""
+        """No vencimento, paga as compras até o último fechamento. Se a corrente não cobre, completa
+        com outra conta (um pagamento por conta)."""
         c = self.cartoes[cartao_id]
         fechamento = _dia(dia, c["fechamento"])
         total = round(sum(v for d, v in c["pendentes"] if d <= fechamento), 2)
@@ -183,6 +182,8 @@ class _Gerador:
                 self.saldos[conta_id] = round(self.saldos[conta_id] - parte, 2)
                 self.faturas_pagas[conta_id] = round(self.faturas_pagas[conta_id] + parte, 2)
                 restante = round(restante - parte, 2)
+                self.con.execute("INSERT INTO pagamentos_fatura (cartao_id, conta_id, data, valor) VALUES (?, ?, ?, ?)",
+                                 (cartao_id, conta_id, dia.isoformat(), parte))
         if restante > 0:
             raise ErroSeed("Simulação sem dinheiro para pagar a fatura: ajuste as faixas de renda e gasto.")
 

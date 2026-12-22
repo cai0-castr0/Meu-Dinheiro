@@ -31,7 +31,7 @@ HOJE = date(2026, 12, 21)
 DESTINO = RAIZ / "js" / "data" / "demo-dados.js"
 
 # ordem de inserção: quem é referenciado (chave estrangeira) vem antes
-TABELAS = ("usuarios", "configuracao", "categorias", "contas", "cartoes", "metas", "transacoes", "aportes_meta",
+TABELAS = ("usuarios", "configuracao", "categorias", "contas", "cartoes", "metas", "transacoes", "aportes_meta", "pagamentos_fatura",
            "compras_planejadas", "compras_rapidas", "sincronizacoes", "transacoes_ignoradas")
 FORA_DO_ESQUEMA = ("alembic_version", "sqlite_sequence")
 

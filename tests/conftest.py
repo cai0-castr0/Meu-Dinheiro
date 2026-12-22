@@ -119,7 +119,7 @@ class ApiV2(Api):
             return r.status_code, r.text
 
 
-TABELAS_DE_DADOS = ("aportes_meta", "transacoes", "metas", "compras_planejadas", "compras_rapidas", "contas", "cartoes")
+TABELAS_DE_DADOS = ("pagamentos_fatura", "aportes_meta", "transacoes", "metas", "compras_planejadas", "compras_rapidas", "contas", "cartoes")
 
 
 @pytest.fixture

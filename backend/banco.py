@@ -19,7 +19,7 @@ RAIZ = PASTA_BACKEND.parent
 PASTA_DADOS = RAIZ / "dados"
 ARQUIVO_BANCO = PASTA_DADOS / "meu-dinheiro.db"
 
-VERSAO_ESQUEMA = "2"
+VERSAO_ESQUEMA = "3"  # 3: tabela pagamentos_fatura (criada pelo esquema.sql, sem mexer nas outras)
 ESPERA_TRAVA = 30  # segundos que um pedido espera outro terminar de gravar
 
 

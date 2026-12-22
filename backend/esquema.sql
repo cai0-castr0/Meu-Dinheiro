@@ -77,6 +77,18 @@ CREATE TABLE IF NOT EXISTS aportes_meta (
 );
 CREATE INDEX IF NOT EXISTS idx_aportes_meta ON aportes_meta(meta_id);
 
+-- Pagamentos de fatura: o dinheiro sai da conta e o limite usado do cartão diminui.
+-- Não é uma transação: cada compra já conta como despesa no dia em que foi feita.
+-- Apagar o cartão apaga os pagamentos dele; apagar a conta só esquece de onde saiu.
+CREATE TABLE IF NOT EXISTS pagamentos_fatura (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  cartao_id INTEGER NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE,
+  conta_id  INTEGER REFERENCES contas(id) ON DELETE SET NULL,
+  data      TEXT NOT NULL,
+  valor     REAL NOT NULL CHECK (valor > 0)
+);
+CREATE INDEX IF NOT EXISTS idx_pagamentos_cartao ON pagamentos_fatura(cartao_id);
+
 CREATE TABLE IF NOT EXISTS compras_planejadas (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
   nome           TEXT NOT NULL,

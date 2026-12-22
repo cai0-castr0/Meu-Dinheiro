@@ -69,12 +69,24 @@ def test_saldo_inicial_fecha_com_as_transacoes(banco_v1, tmp_path, pasta_banco):
                      for t in estado["transacoes"] if t["origemTipo"] == "conta" and t["origemId"] == conta["id"])
         con = sqlite3.connect(banco_v1)
         aportes = con.execute("SELECT COALESCE(SUM(valor), 0) FROM aportes_meta WHERE conta_id = ?", (conta["id"],)).fetchone()[0]
+        faturas = con.execute("SELECT COALESCE(SUM(valor), 0) FROM pagamentos_fatura WHERE conta_id = ?", (conta["id"],)).fetchone()[0]
         con.close()
-        assert conta["saldo"] == pytest.approx(conta["saldoInicial"] + efeito - aportes, abs=0.01)
+        assert conta["saldo"] == pytest.approx(conta["saldoInicial"] + efeito - aportes - faturas, abs=0.01)
     # e a regra nova vale no banco migrado: mudar o saldo inicial não apaga o efeito das transações
     c = estado["contas"][0]
     api.ok("PUT", f"/contas/{c['id']}", {"nome": c["nome"], "saldoInicial": c["saldoInicial"] + 100})
     assert api.conta(c["id"])["saldo"] == pytest.approx(c["saldo"] + 100)
+    app.state.banco.fechar()
+
+
+def test_banco_v1_anterior_ao_pagamento_de_fatura_tambem_migra(banco_v1, tmp_path, pasta_banco):
+    con = sqlite3.connect(banco_v1)
+    con.execute("DROP TABLE pagamentos_fatura")
+    con.commit()
+    con.close()
+    mig.migrar(banco_v1, tmp_path / "v2.db")
+    app, api = _api_v2(f"sqlite:///{tmp_path / 'v2.db'}")
+    assert all(c["pagamentos"] == [] for c in api.estado()["cartoes"])
     app.state.banco.fechar()
 
 

@@ -156,6 +156,13 @@ class CartaoEntrada(Entrada):
     vencimento: Inteiro(20)
 
 
+class PagamentoEntrada(Entrada):
+    """Sem `data`, vale a de hoje."""
+    valor: CentavosPositivos
+    contaId: Inteiro()
+    data: DataOpcional
+
+
 class LimiteCategoriaEntrada(Entrada):
     limiteMensal: CentavosNaoNegativos
 

@@ -15,7 +15,7 @@ from api.modelos import Usuario
 
 SEGREDO = "segredo-de-teste-" + "x" * 40
 PAGES = "https://cai0-castr0.github.io"
-TABELAS_DO_USUARIO = ("configuracao", "categorias", "contas", "cartoes", "metas", "transacoes", "aportes_meta",
+TABELAS_DO_USUARIO = ("configuracao", "categorias", "contas", "cartoes", "metas", "transacoes", "aportes_meta", "pagamentos_fatura",
                       "compras_planejadas", "compras_rapidas", "sincronizacoes", "transacoes_ignoradas")
 
 
@@ -176,7 +176,8 @@ def test_token_expira_no_tempo_configurado(novo_app):
 def test_um_usuario_nao_ve_nem_mexe_no_que_e_do_outro(cliente):
     ana, bia = cadastrar(cliente, "ana@exemplo.com"), cadastrar(cliente, "bia@exemplo.com")
     conta = cliente.post("/api/contas", json={"nome": "Conta da Ana", "saldo": 1000}, headers=ana).json()["id"]
-    cartao = cliente.post("/api/cartoes", json={"nome": "Cartão da Ana", "limiteTotal": 500}, headers=ana).json()["id"]
+    cartao = cliente.post("/api/cartoes", json={"nome": "Cartão da Ana", "limiteTotal": 500, "limiteUsado": 80}, headers=ana).json()["id"]
+    pagamento = cliente.post(f"/api/cartoes/{cartao}/pagamentos", json={"valor": 30, "contaId": conta}, headers=ana).json()["id"]
     tx = cliente.post("/api/transacoes", json={"titulo": "Feira", "valor": 50, "data": "2026-12-01", "categoria": "alimentacao",
                                                "tipo": "expense", "origemTipo": "conta", "origemId": conta}, headers=ana).json()["id"]
     meta = cliente.post("/api/metas", json={"titulo": "Viagem", "valorAlvo": 300}, headers=ana).json()["id"]
@@ -214,6 +215,12 @@ def test_um_usuario_nao_ve_nem_mexe_no_que_e_do_outro(cliente):
     meta_bia = cliente.post("/api/metas", json={"titulo": "Minha", "valorAlvo": 300}, headers=bia).json()["id"]
     assert cliente.post(f"/api/metas/{meta_bia}/aportes", json={"valor": 1, "contaId": conta}, headers=bia).status_code == 404
     assert cliente.post(f"/api/metas/{meta}/aportes", json={"valor": 1, "contaId": conta_bia}, headers=bia).status_code == 404
+    # pagamento de fatura: nem no cartão da Ana, nem com a conta da Ana, nem desfazer o dela
+    assert cliente.post(f"/api/cartoes/{cartao}/pagamentos", json={"valor": 1, "contaId": conta_bia}, headers=bia).status_code == 404
+    cartao_bia = cliente.post("/api/cartoes", json={"nome": "B", "limiteTotal": 100, "limiteUsado": 50}, headers=bia).json()["id"]
+    assert cliente.post(f"/api/cartoes/{cartao_bia}/pagamentos", json={"valor": 1, "contaId": conta}, headers=bia).status_code == 404
+    assert cliente.delete(f"/api/cartoes/{cartao}/pagamentos/{pagamento}", headers=bia).status_code == 404
+    assert cliente.delete(f"/api/cartoes/{cartao_bia}/pagamentos/{pagamento}", headers=bia).status_code == 404
     # a lista rápida da Ana não entra no total da Bia
     cliente.put(f"/api/compras-rapidas/{rap}", json={"marcado": True, "valorReal": 5}, headers=ana)
     r = cliente.post("/api/compras-rapidas/finalizar", json={"origemTipo": "conta", "origemId": conta_bia, "categoria": "alimentacao"},
@@ -267,20 +274,21 @@ def test_visitante_entra_com_dados_de_exemplo_do_mes_atual(cliente):
     assert datas[-1] <= hoje and datas[-1][:7] == hoje[:7] or int(hoje[8:]) <= 3
     for m in estado["metas"]:
         assert m["valorAtual"] == pytest.approx(sum(a["valor"] for a in m["aportes"]))
-    # saldo = inicial + efeito das transações e aportes (o deslocamento das datas não quebrou nada)
+    # saldo = inicial + efeito das transações, aportes e faturas pagas (o deslocamento das datas não quebrou nada)
     for c in estado["contas"]:
         efeito = sum((t["valor"] if t["tipo"] == "income" else -t["valor"]) for t in estado["transacoes"]
                      if t["origemTipo"] == "conta" and t["origemId"] == c["id"])
-        assert c["saldo"] == pytest.approx(c["saldoInicial"] + efeito - _aportes_da_conta(cliente, c["id"]), abs=0.001)
+        assert c["saldo"] == pytest.approx(c["saldoInicial"] + efeito - _saiu_da_conta(cliente, c["id"]), abs=0.001)
     # dois visitantes não se misturam
     outro = _token(cliente.post("/api/auth/visitante"))
     cliente.post("/api/contas", json={"nome": "Só do outro", "saldo": 1}, headers=outro)
     assert "Só do outro" not in [c["nome"] for c in cliente.get("/api/estado", headers=cab).json()["contas"]]
 
 
-def _aportes_da_conta(cliente, conta_id):
+def _saiu_da_conta(cliente, conta_id):
     with cliente.app.state.banco.transacao(escrita=False, usuario_id=None) as s:
-        return int(s.execute(text("SELECT COALESCE(SUM(valor_centavos), 0) FROM aportes_meta WHERE conta_id = :c"),
+        return int(s.execute(text("SELECT COALESCE(SUM(valor_centavos), 0) FROM (SELECT conta_id, valor_centavos FROM aportes_meta "
+                               "UNION ALL SELECT conta_id, valor_centavos FROM pagamentos_fatura) AS saidas WHERE conta_id = :c"),
                           {"c": conta_id}).scalar()) / 100  # int(): no PostgreSQL a soma vem como Decimal
 
 

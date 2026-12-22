@@ -17,7 +17,7 @@ from functools import lru_cache
 from sqlalchemy import insert
 
 from .config import RAIZ
-from .modelos import AporteMeta, Cartao, Categoria, CompraPlanejada, CompraRapida, Configuracao, Conta, Meta, Transacao
+from .modelos import AporteMeta, Cartao, Categoria, CompraPlanejada, CompraRapida, Configuracao, Conta, Meta, PagamentoFatura, Transacao
 
 ARQUIVO = RAIZ / "js" / "data" / "demo-dados.js"
 
@@ -50,12 +50,23 @@ def tabelas_de_exemplo(base: date, dados=None):
         x["data"] = deslocar_meses(x["data"], meses)
     for x in t["aportes_meta"]:
         x["data"] = deslocar_meses(x["data"], meses)
+    for x in t["pagamentos_fatura"]:
+        x["data"] = deslocar_meses(x["data"], meses)
     for x in t["metas"]:
         x["data_limite"] = deslocar_meses(x["data_limite"], meses)
     for x in t["compras_planejadas"]:
         x["data_desejada"] = deslocar_meses(x["data_desejada"], meses)
     contas = {c["id"]: c for c in t["contas"]}
     cartoes = {c["id"]: c for c in t["cartoes"]}
+    ficam = []
+    for x in t["pagamentos_fatura"]:  # antes das compras: o limite que o pagamento liberou volta primeiro
+        if x["data"] <= hoje:
+            ficam.append(x)
+        else:
+            cartoes[x["cartao_id"]]["limite_usado_centavos"] += x["valor_centavos"]
+            if x["conta_id"] is not None:
+                contas[x["conta_id"]]["saldo_centavos"] += x["valor_centavos"]
+    t["pagamentos_fatura"] = ficam
     ficam = []
     for x in t["transacoes"]:
         if x["data"] <= hoje:
@@ -111,6 +122,10 @@ def copiar_para(s, usuario_id, base: date):
         s.execute(insert(AporteMeta), [{**_sem(a, "id", "usuario_id"), "usuario_id": usuario_id, "data": _data(a["data"]),
                                         "meta_id": metas[a["meta_id"]], "conta_id": contas.get(a["conta_id"])}
                                        for a in t["aportes_meta"]])
+    if t["pagamentos_fatura"]:
+        s.execute(insert(PagamentoFatura), [{**_sem(p, "id", "usuario_id"), "usuario_id": usuario_id, "data": _data(p["data"]),
+                                             "cartao_id": cartoes[p["cartao_id"]], "conta_id": contas.get(p["conta_id"])}
+                                            for p in t["pagamentos_fatura"]])
     if t["compras_planejadas"]:
         s.execute(insert(CompraPlanejada), [{**_sem(p, "id", "usuario_id"), "usuario_id": usuario_id, "comprado": bool(p["comprado"]),
                                              "data_desejada": _data(p["data_desejada"])} for p in t["compras_planejadas"]])

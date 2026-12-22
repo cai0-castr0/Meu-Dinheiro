@@ -7,7 +7,7 @@
 
 Regras da conversão:
 - reais viram centavos inteiros (arredondando meio centavo para cima);
-- saldo inicial da conta = saldo atual - receitas + despesas + aportes que saíram dela
+- saldo inicial da conta = saldo atual - receitas + despesas + aportes e faturas pagas que saíram dela
   (as transações sincronizadas com o banco não entram na conta: elas não mexem no saldo);
 - valor guardado da meta = soma dos aportes. Se o valor antigo era maior, a diferença vira
   um aporte "sem conta" (o dinheiro que já estava guardado); se era menor, vale a soma dos
@@ -30,6 +30,7 @@ from .modelos import (
     Configuracao,
     Conta,
     Meta,
+    PagamentoFatura,
     Sincronizacao,
     Transacao,
     TransacaoIgnorada,
@@ -51,7 +52,7 @@ def ajustar_sequencias(s):
     """No PostgreSQL, ids copiados à mão não avançam a sequência: acerta para o próximo id livre."""
     if s.get_bind().dialect.name != "postgresql":
         return
-    for tabela in ("contas", "cartoes", "transacoes", "metas", "aportes_meta", "compras_planejadas",
+    for tabela in ("contas", "cartoes", "transacoes", "metas", "aportes_meta", "pagamentos_fatura", "compras_planejadas",
                    "compras_rapidas", "sincronizacoes"):
         s.execute(text(f"SELECT setval(pg_get_serial_sequence('{tabela}', 'id'), "
                        f"COALESCE((SELECT MAX(id) FROM {tabela}), 1), (SELECT MAX(id) FROM {tabela}) IS NOT NULL)"))
@@ -80,6 +81,11 @@ def copiar_banco_v1(con: sqlite3.Connection, s):
             efeito[r["conta_id"]] = efeito.get(r["conta_id"], 0) + (valor if r["tipo"] == "income" else -valor)
     for r in con.execute("SELECT conta_id, valor FROM aportes_meta WHERE conta_id IS NOT NULL"):
         efeito[r["conta_id"]] = efeito.get(r["conta_id"], 0) - _c(r["valor"])
+    # um banco da v1 anterior ao pagamento de fatura não tem a tabela
+    pagamentos = con.execute("SELECT * FROM pagamentos_fatura ORDER BY id").fetchall() if "pagamentos_fatura" in tem else []
+    for p in pagamentos:
+        if p["conta_id"] is not None:
+            efeito[p["conta_id"]] = efeito.get(p["conta_id"], 0) - _c(p["valor"])
 
     for r in con.execute("SELECT * FROM contas ORDER BY id"):
         saldo = _c(r["saldo"])
@@ -92,6 +98,9 @@ def copiar_banco_v1(con: sqlite3.Connection, s):
                      externo_id=r["externo_id"]))
         relatorio["cartoes"] += 1
     s.flush()
+    for p in pagamentos:
+        s.add(PagamentoFatura(id=p["id"], cartao_id=p["cartao_id"], conta_id=p["conta_id"], data=_data(p["data"]),
+                              valor_centavos=_c(p["valor"])))
     for r in con.execute("SELECT * FROM transacoes ORDER BY id"):
         s.add(Transacao(id=r["id"], titulo=r["titulo"], data=_data(r["data"]), categoria=r["categoria"], tipo=r["tipo"],
                         valor_centavos=_c(r["valor"]), conta_id=r["conta_id"], cartao_id=r["cartao_id"],
@@ -164,7 +173,7 @@ def dados_iniciais(s):
 def importar_localstorage(s, dados):
     """Mesma regra da v1 (backend/repositorio.py), com centavos e metas pelos aportes."""
     u = servicos.uid(s)
-    for modelo in (AporteMeta, Transacao, Meta, CompraPlanejada, CompraRapida, Conta, Cartao):
+    for modelo in (PagamentoFatura, AporteMeta, Transacao, Meta, CompraPlanejada, CompraRapida, Conta, Cartao):
         s.query(modelo).filter(modelo.usuario_id == u).delete()
     s.flush()
     proxima_ordem = (s.scalar(select(func.max(Categoria.ordem)).where(Categoria.usuario_id == u)) or 0) + 1

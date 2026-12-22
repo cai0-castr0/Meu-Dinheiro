@@ -11,7 +11,7 @@ front-end funcionar com as duas. As regras novas estão marcadas com o item do r
 from datetime import date, datetime
 
 from pydantic import ValidationError
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import case, delete, func, select, update
 
 from . import esquemas as e
 from .dinheiro import brl, para_reais
@@ -24,6 +24,7 @@ from .modelos import (
     Configuracao,
     Conta,
     Meta,
+    PagamentoFatura,
     Sincronizacao,
     Transacao,
     TransacaoIgnorada,
@@ -102,9 +103,14 @@ def estado(s, situacao_sincronizacao):
     contas = [{"id": c.id, "nome": c.nome, "saldo": para_reais(c.saldo_centavos),
                "saldoInicial": para_reais(c.saldo_inicial_centavos), "sincronizada": c.externo_id is not None}
               for c in s.scalars(select(Conta).where(Conta.usuario_id == u).order_by(Conta.id))]
+    pagamentos = {}
+    for p in s.scalars(select(PagamentoFatura).where(PagamentoFatura.usuario_id == u)
+                       .order_by(PagamentoFatura.data, PagamentoFatura.id)):
+        pagamentos.setdefault(p.cartao_id, []).append(
+            {"id": p.id, "data": p.data.isoformat(), "valor": para_reais(p.valor_centavos), "contaId": p.conta_id})
     cartoes = [{"id": c.id, "nome": c.nome, "limiteTotal": para_reais(c.limite_total_centavos),
                 "limiteUsado": para_reais(c.limite_usado_centavos), "fechamento": c.fechamento,
-                "vencimento": c.vencimento, "sincronizada": c.externo_id is not None}
+                "vencimento": c.vencimento, "sincronizada": c.externo_id is not None, "pagamentos": pagamentos.get(c.id, [])}
                for c in s.scalars(select(Cartao).where(Cartao.usuario_id == u).order_by(Cartao.id))]
     categorias = [{"key": c.chave, "label": c.nome, "color": c.cor, "limiteMensal": para_reais(c.limite_mensal_centavos)}
                   for c in s.scalars(select(Categoria).where(Categoria.usuario_id == u, Categoria.tipo == "expense")
@@ -187,7 +193,46 @@ def apagar_cartao(s, id_):
     cartao = _buscar(s, Cartao, id_, travar=True)
     if s.scalar(select(Transacao.id).where(Transacao.cartao_id == id_, Transacao.usuario_id == uid(s)).limit(1)) is not None:
         raise ErroDeNegocio("Esse cartão tem transações. Apague ou mude as transações antes.", 409)
-    s.delete(cartao)
+    s.delete(cartao)  # os pagamentos saem junto (ON DELETE CASCADE)
+
+
+def pagar_fatura(s, cartao_id, d: e.PagamentoEntrada):
+    """Tira o dinheiro da conta e libera o limite do cartão. Pode ser parcial, nunca maior que o utilizado.
+    Como numa despesa comum, a conta pode ficar negativa (o pagamento já aconteceu no banco)."""
+    cartao = _buscar(s, Cartao, cartao_id, travar=True, mensagem="Cartão não encontrado.")
+    if cartao.externo_id:
+        raise ErroDeNegocio("Esse cartão vem do banco: o pagamento aparece sozinho na próxima sincronização.")
+    if d.contaId is None:
+        raise ErroDeNegocio("Escolha a conta de onde sai o pagamento.")
+    conta = _buscar(s, Conta, d.contaId, travar=True)
+    if cartao.limite_usado_centavos <= 0:
+        raise ErroDeNegocio("Esse cartão não tem fatura em aberto.")
+    if d.valor > cartao.limite_usado_centavos:
+        raise ErroDeNegocio("O pagamento não pode ser maior que o valor utilizado do cartão "
+                            f"({brl(cartao.limite_usado_centavos)}).")
+    conta.saldo_centavos -= d.valor
+    cartao.limite_usado_centavos -= d.valor
+    pagamento = PagamentoFatura(usuario_id=uid(s), cartao_id=cartao.id, conta_id=conta.id, data=d.data or hoje(),
+                                valor_centavos=d.valor)
+    s.add(pagamento)
+    s.flush()
+    return pagamento.id
+
+
+def desfazer_pagamento(s, cartao_id, id_):
+    """Apaga um pagamento lançado errado: o dinheiro volta para a conta e o limite volta a ficar usado."""
+    # o cartão travado põe em fila dois pedidos iguais: o segundo já não encontra o pagamento
+    cartao = _buscar(s, Cartao, cartao_id, travar=True, mensagem="Pagamento não encontrado.")
+    pagamento = _buscar(s, PagamentoFatura, id_, travar=True, mensagem="Pagamento não encontrado.")
+    if pagamento.cartao_id != cartao.id:
+        raise ErroDeNegocio("Pagamento não encontrado.", 404)
+    usado = max(0, cartao.limite_usado_centavos) + pagamento.valor_centavos
+    if usado > cartao.limite_total_centavos:
+        raise ErroDeNegocio("Desfazer esse pagamento faria o cartão passar do limite. Apague antes as compras feitas depois dele.", 409)
+    cartao.limite_usado_centavos = usado
+    if pagamento.conta_id is not None:
+        _buscar(s, Conta, pagamento.conta_id, travar=True).saldo_centavos += pagamento.valor_centavos
+    s.delete(pagamento)
 
 
 def atualizar_limite_categoria(s, chave, d: e.LimiteCategoriaEntrada):
@@ -219,19 +264,29 @@ def _aplicar_no_saldo(s, tx, fator):
     dessas contas/cartões vêm prontos da sincronização."""
     if tx.get("externo_id"):
         return
-    if tx["conta_id"] is not None:
-        delta = tx["valor_centavos"] if tx["tipo"] == "income" else -tx["valor_centavos"]
-        linha = s.execute(update(Conta).where(Conta.id == tx["conta_id"], Conta.usuario_id == uid(s))
-                          .values(saldo_centavos=Conta.saldo_centavos + delta * fator).returning(Conta.id)).first()
-    else:
-        linha = s.execute(update(Cartao).where(Cartao.id == tx["cartao_id"], Cartao.usuario_id == uid(s))
-                          .values(limite_usado_centavos=Cartao.limite_usado_centavos + tx["valor_centavos"] * fator)
-                          .returning(Cartao.limite_total_centavos, Cartao.limite_usado_centavos)).first()
-        if linha is not None and fator > 0 and linha[1] > linha[0]:
-            disponivel = linha[0] - (linha[1] - tx["valor_centavos"])
-            raise ErroDeNegocio(f"Limite insuficiente no cartão: disponível {brl(max(0, disponivel))}.")
+    if tx["cartao_id"] is not None:
+        return _mudar_limite_usado(s, tx["cartao_id"], tx["valor_centavos"] * fator, tx["valor_centavos"])
+    delta = tx["valor_centavos"] if tx["tipo"] == "income" else -tx["valor_centavos"]
+    linha = s.execute(update(Conta).where(Conta.id == tx["conta_id"], Conta.usuario_id == uid(s))
+                      .values(saldo_centavos=Conta.saldo_centavos + delta * fator).returning(Conta.id)).first()
     if linha is None:
         raise ErroDeNegocio("A conta ou o cartão escolhido não existe.")
+    s.expire_all()  # o objeto em memória (se houver) passa a ler o valor novo
+
+
+def _mudar_limite_usado(s, cartao_id, delta, valor):
+    """Soma delta ao limite usado, que nunca fica abaixo de zero: apagar ou diminuir uma compra
+    de fatura já paga não libera limite de novo. valor é o da compra, para a mensagem de erro."""
+    usado = Cartao.limite_usado_centavos
+    novo = case((usado > 0, usado), else_=0) + delta
+    linha = s.execute(update(Cartao).where(Cartao.id == cartao_id, Cartao.usuario_id == uid(s))
+                      .values(limite_usado_centavos=case((novo > 0, novo), else_=0))
+                      .returning(Cartao.limite_total_centavos, Cartao.limite_usado_centavos)).first()
+    if linha is None:
+        raise ErroDeNegocio("A conta ou o cartão escolhido não existe.")
+    if delta > 0 and linha[1] > linha[0]:
+        disponivel = linha[0] - (linha[1] - valor)
+        raise ErroDeNegocio(f"Limite insuficiente no cartão: disponível {brl(max(0, disponivel))}.")
     s.expire_all()  # o objeto em memória (se houver) passa a ler o valor novo
 
 
@@ -258,8 +313,12 @@ def atualizar_transacao(s, id_, d: e.TransacaoEntrada):
         if any(nova[c] != antiga_d[c] for c in ("data", "tipo", "conta_id", "cartao_id", "valor_centavos")):
             raise ErroDeNegocio("Transação que veio do banco só pode mudar título e categoria.")
         nova["externo_id"] = antiga_d["externo_id"]
-    _aplicar_no_saldo(s, antiga_d, -1)
-    _aplicar_no_saldo(s, nova, +1)
+    if not antiga_d["externo_id"] and nova["cartao_id"] is not None and nova["cartao_id"] == antiga_d["cartao_id"]:
+        # mesmo cartão: só a diferença conta. Tirar e pôr de volta erraria se a compra já foi paga (limite usado em zero).
+        _mudar_limite_usado(s, nova["cartao_id"], nova["valor_centavos"] - antiga_d["valor_centavos"], nova["valor_centavos"])
+    else:
+        _aplicar_no_saldo(s, antiga_d, -1)
+        _aplicar_no_saldo(s, nova, +1)
     valores = {k: v for k, v in nova.items() if k != "externo_id"}
     s.execute(update(Transacao).where(Transacao.id == id_, Transacao.usuario_id == uid(s)).values(**valores))
     return id_

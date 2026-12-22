@@ -20,8 +20,8 @@ const MODO_DEMO = (() => {
   } catch (e) { return false; }
 })();
 
-const DEMO_CHAVE = "meuDinheiroDemo_v3"; // v3: banco SQLite (sql.js) com o esquema da API v2
-const DEMO_CHAVES_ANTIGAS = ["meuDinheiroDemo_v1", "meuDinheiroDemo_v2"];
+const DEMO_CHAVE = "meuDinheiroDemo_v4"; // v3: banco SQLite (sql.js) com o esquema da API v2; v4: pagamentos_fatura
+const DEMO_CHAVES_ANTIGAS = ["meuDinheiroDemo_v1", "meuDinheiroDemo_v2", "meuDinheiroDemo_v3"];
 const SQLJS_VERSAO = "1.17.0";
 const SQLJS_URL = "https://cdn.jsdelivr.net/npm/sql.js@" + SQLJS_VERSAO + "/dist/";
 
@@ -32,7 +32,7 @@ const Demo = (() => {
   const ID_MAXIMO = 2 ** 31 - 1;
   // A demo tem um usuário só: o 1, o mesmo "usuário local" da API no MODO=local. Toda linha
   // nova é gravada com usuario_id 1 (as tabelas são as da API, que têm essa coluna).
-  const TABELAS = ["usuarios", "configuracao", "categorias", "contas", "cartoes", "metas", "transacoes", "aportes_meta",
+  const TABELAS = ["usuarios", "configuracao", "categorias", "contas", "cartoes", "metas", "transacoes", "aportes_meta", "pagamentos_fatura",
                    "compras_planejadas", "compras_rapidas", "sincronizacoes", "transacoes_ignoradas"];
 
   class ErroDeNegocio extends Error {
@@ -177,13 +177,18 @@ const Demo = (() => {
     const aportes = {};
     linhas("SELECT meta_id, data, valor_centavos FROM aportes_meta ORDER BY data, id")
       .forEach((a) => { (aportes[a.meta_id] = aportes[a.meta_id] || []).push({ data: a.data, valor: paraReais(a.valor_centavos) }); });
+    const pagamentos = {};
+    linhas("SELECT * FROM pagamentos_fatura ORDER BY data, id").forEach((p) => {
+      (pagamentos[p.cartao_id] = pagamentos[p.cartao_id] || []).push({ id: p.id, data: p.data, valor: paraReais(p.valor_centavos), contaId: p.conta_id });
+    });
     const totais = totalMetas();
     const ultima = uma("SELECT * FROM sincronizacoes ORDER BY id DESC LIMIT 1");
     return {
       contas: linhas("SELECT * FROM contas ORDER BY id").map((c) => ({ id: c.id, nome: c.nome, saldo: paraReais(c.saldo_centavos),
         saldoInicial: paraReais(c.saldo_inicial_centavos), sincronizada: c.externo_id !== null })),
       cartoes: linhas("SELECT * FROM cartoes ORDER BY id").map((c) => ({ id: c.id, nome: c.nome, limiteTotal: paraReais(c.limite_total_centavos),
-        limiteUsado: paraReais(c.limite_usado_centavos), fechamento: c.fechamento, vencimento: c.vencimento, sincronizada: c.externo_id !== null })),
+        limiteUsado: paraReais(c.limite_usado_centavos), fechamento: c.fechamento, vencimento: c.vencimento, sincronizada: c.externo_id !== null,
+        pagamentos: pagamentos[c.id] || [] })),
       categorias: linhas("SELECT * FROM categorias WHERE tipo = 'expense' ORDER BY ordem, chave")
         .map((c) => ({ key: c.chave, label: c.nome, color: c.cor, limiteMensal: paraReais(c.limite_mensal_centavos) })),
       transacoes: linhas("SELECT * FROM transacoes ORDER BY data, id").map((t) => ({ id: t.id, titulo: t.titulo, data: t.data, categoria: t.categoria,
@@ -251,7 +256,34 @@ const Demo = (() => {
     buscar("cartoes", id);
     if (valor("SELECT id FROM transacoes WHERE cartao_id = ? LIMIT 1", [id]) !== null)
       throw new ErroDeNegocio("Esse cartão tem transações. Apague ou mude as transações antes.", 409);
-    executar("DELETE FROM cartoes WHERE id = ?", [id]);
+    executar("DELETE FROM cartoes WHERE id = ?", [id]); // pagamentos_fatura: ON DELETE CASCADE
+  }
+  /* Tira da conta e libera o limite do cartão. Pode ser parcial; a conta pode ficar negativa. */
+  function pagarFatura(cartaoId, dados) {
+    const v = dinheiro(dados, "valor", { minimo: 1 });
+    const contaId = inteiro(dados, "contaId");
+    const dia = data(dados, "data", false) || hoje();
+    const cartao = buscar("cartoes", cartaoId, "Cartão não encontrado.");
+    if (cartao.externo_id) throw new ErroDeNegocio("Esse cartão vem do banco: o pagamento aparece sozinho na próxima sincronização.");
+    if (contaId === null) throw new ErroDeNegocio("Escolha a conta de onde sai o pagamento.");
+    buscar("contas", contaId);
+    if (cartao.limite_usado_centavos <= 0) throw new ErroDeNegocio("Esse cartão não tem fatura em aberto.");
+    if (v > cartao.limite_usado_centavos)
+      throw new ErroDeNegocio(`O pagamento não pode ser maior que o valor utilizado do cartão (${brl(cartao.limite_usado_centavos)}).`);
+    executar("UPDATE contas SET saldo_centavos = saldo_centavos - ? WHERE id = ?", [v, contaId]);
+    executar("UPDATE cartoes SET limite_usado_centavos = limite_usado_centavos - ? WHERE id = ?", [v, cartaoId]);
+    return inserir("INSERT INTO pagamentos_fatura (usuario_id, cartao_id, conta_id, data, valor_centavos) VALUES (1, ?, ?, ?, ?)", [cartaoId, contaId, dia, v]);
+  }
+  function desfazerPagamento(cartaoId, id) {
+    const cartao = buscar("cartoes", cartaoId, "Pagamento não encontrado.");
+    const p = buscar("pagamentos_fatura", id, "Pagamento não encontrado.");
+    if (p.cartao_id !== cartao.id) throw new ErroDeNegocio("Pagamento não encontrado.", 404);
+    const usado = Math.max(0, cartao.limite_usado_centavos) + p.valor_centavos;
+    if (usado > cartao.limite_total_centavos)
+      throw new ErroDeNegocio("Desfazer esse pagamento faria o cartão passar do limite. Apague antes as compras feitas depois dele.", 409);
+    executar("UPDATE cartoes SET limite_usado_centavos = ? WHERE id = ?", [usado, cartaoId]);
+    if (p.conta_id !== null) executar("UPDATE contas SET saldo_centavos = saldo_centavos + ? WHERE id = ?", [p.valor_centavos, p.conta_id]);
+    executar("DELETE FROM pagamentos_fatura WHERE id = ?", [id]);
   }
 
   /* -------------------------------------------------------------- categorias */
@@ -284,12 +316,16 @@ const Demo = (() => {
       executar("UPDATE contas SET saldo_centavos = saldo_centavos + ? WHERE id = ?", [delta * fator, tx.conta_id]);
       return;
     }
-    const k = uma("SELECT limite_total_centavos AS total, limite_usado_centavos AS usado FROM cartoes WHERE id = ?", [tx.cartao_id]);
+    mudarLimiteUsado(tx.cartao_id, tx.valor_centavos * fator, tx.valor_centavos);
+  }
+  /* O limite usado nunca fica abaixo de zero: apagar ou diminuir uma compra de fatura já paga não libera limite de novo. */
+  function mudarLimiteUsado(cartaoId, delta, valorCompra) {
+    const k = uma("SELECT limite_total_centavos AS total, limite_usado_centavos AS usado FROM cartoes WHERE id = ?", [cartaoId]);
     if (!k) throw new ErroDeNegocio("A conta ou o cartão escolhido não existe.");
-    const usado = k.usado + tx.valor_centavos * fator;
-    executar("UPDATE cartoes SET limite_usado_centavos = ? WHERE id = ?", [usado, tx.cartao_id]);
-    if (fator > 0 && usado > k.total) {
-      const disponivel = k.total - (usado - tx.valor_centavos);
+    const usado = Math.max(0, Math.max(0, k.usado) + delta);
+    executar("UPDATE cartoes SET limite_usado_centavos = ? WHERE id = ?", [usado, cartaoId]);
+    if (delta > 0 && usado > k.total) {
+      const disponivel = k.total - (usado - valorCompra);
       throw new ErroDeNegocio(`Limite insuficiente no cartão: disponível ${brl(Math.max(0, disponivel))}.`);
     }
   }
@@ -309,8 +345,13 @@ const Demo = (() => {
         throw new ErroDeNegocio("Transação que veio do banco só pode mudar título e categoria.");
       nova.externo_id = antiga.externo_id;
     }
-    aplicarNoSaldo(antiga, -1);
-    aplicarNoSaldo(nova, +1);
+    if (!antiga.externo_id && nova.cartao_id !== null && nova.cartao_id === antiga.cartao_id) {
+      // mesmo cartão: só a diferença conta (a compra pode ser de uma fatura já paga)
+      mudarLimiteUsado(nova.cartao_id, nova.valor_centavos - antiga.valor_centavos, nova.valor_centavos);
+    } else {
+      aplicarNoSaldo(antiga, -1);
+      aplicarNoSaldo(nova, +1);
+    }
     executar("UPDATE transacoes SET titulo = ?, data = ?, categoria = ?, tipo = ?, valor_centavos = ?, conta_id = ?, cartao_id = ? WHERE id = ?",
              [nova.titulo, nova.data, nova.categoria, nova.tipo, nova.valor_centavos, nova.conta_id, nova.cartao_id, id]);
     return id;
@@ -533,6 +574,8 @@ const Demo = (() => {
     ["POST", "/cartoes", { corpo: true }, (c) => ({ id: salvarCartao(c) })],
     ["PUT", `/cartoes/${ID}`, { corpo: true }, (c, id) => ({ id: salvarCartao(c, id) })],
     ["DELETE", `/cartoes/${ID}`, {}, (c, id) => apagarCartao(id)],
+    ["POST", `/cartoes/${ID}/pagamentos`, { corpo: true }, (c, id) => ({ id: pagarFatura(id, c) })],
+    ["DELETE", `/cartoes/${ID}/pagamentos/${ID}`, {}, (c, id, pagamento) => desfazerPagamento(id, pagamento)],
     ["PUT", "/categorias/([^/]+)", { corpo: true, chave: true }, (c, chave) => atualizarLimite(chave, c)],
     ["POST", "/transacoes", { corpo: true }, (c) => ({ id: criarTransacao(validarTransacao(c)) })],
     ["PUT", `/transacoes/${ID}`, { corpo: true }, (c, id) => { const d = validarTransacao(c); return { id: atualizarTransacao(id, d) }; }],
@@ -574,7 +617,7 @@ const Demo = (() => {
     let args;
     if (rota.opcoes.chave) args = grupos;
     else {
-      if (grupos.length && !/^[+-]?\d+$/.test(grupos[0])) return { status: 400, corpo: { erro: "Dados inválidos." } }; // id não numérico
+      if (grupos.some((g) => !/^[+-]?\d+$/.test(g))) return { status: 400, corpo: { erro: "Dados inválidos." } }; // id não numérico
       args = grupos.map(Number);
     }
     if (rota.opcoes.corpo === true && !ehObjeto(dados)) return { status: 400, corpo: { erro: MENSAGEM_CORPO } };
@@ -618,9 +661,16 @@ const Demo = (() => {
     const hojeIso = isoDe(base);
     t.transacoes.forEach((x) => { x.data = deslocarMeses(x.data, meses); });
     t.aportes_meta.forEach((x) => { x.data = deslocarMeses(x.data, meses); });
+    t.pagamentos_fatura.forEach((x) => { x.data = deslocarMeses(x.data, meses); });
     t.metas.forEach((x) => { x.data_limite = deslocarMeses(x.data_limite, meses); });
     t.compras_planejadas.forEach((x) => { x.data_desejada = deslocarMeses(x.data_desejada, meses); });
     const porId = (tabela, id) => t[tabela].find((l) => l.id === id);
+    t.pagamentos_fatura = t.pagamentos_fatura.filter((x) => { // antes das compras: o limite que o pagamento liberou volta primeiro
+      if (x.data <= hojeIso) return true;
+      porId("cartoes", x.cartao_id).limite_usado_centavos += x.valor_centavos;
+      if (x.conta_id !== null) porId("contas", x.conta_id).saldo_centavos += x.valor_centavos;
+      return false;
+    });
     t.transacoes = t.transacoes.filter((x) => {
       if (x.data <= hojeIso) return true;
       if (x.externo_id) return false; // vinda do banco: não mexeu em saldo
@@ -681,7 +731,7 @@ const Demo = (() => {
   function carregarSalvo() {
     if (!temLocalStorage()) return false;
     try {
-      DEMO_CHAVES_ANTIGAS.forEach((k) => localStorage.removeItem(k)); // formatos antigos da demo (antes do SQLite)
+      DEMO_CHAVES_ANTIGAS.forEach((k) => localStorage.removeItem(k)); // formatos antigos da demo
       const salvo = localStorage.getItem(DEMO_CHAVE);
       if (!salvo) return false;
       if (db) db.close();

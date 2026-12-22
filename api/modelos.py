@@ -3,7 +3,8 @@
 
 Diferenças para a v1 (backend/esquema.sql):
 - todo valor em dinheiro é inteiro em centavos (coluna *_centavos, BIGINT: até R$ 1 bilhão cabe folgado);
-- contas têm saldo_inicial_centavos; saldo_centavos = inicial + efeito das transações e aportes;
+- contas têm saldo_inicial_centavos; saldo_centavos = inicial + efeito das transações,
+  aportes e pagamentos de fatura;
 - metas não guardam valor_atual: ele é sempre a soma dos aportes (item 12);
 - datas são DATE de verdade (no SQLite viram texto ISO, no PostgreSQL o tipo date);
 - (0002) toda tabela de dados tem usuario_id. No MODO=local tudo é do usuário 1 (o "local",
@@ -170,6 +171,18 @@ class AporteMeta(Base):
     data: Mapped[date] = mapped_column(Date)
     valor_centavos: Mapped[int] = mapped_column(BigInteger)
     meta: Mapped[Meta] = relationship(back_populates="aportes")
+
+
+class PagamentoFatura(Base):
+    """(0003) Pagamento da fatura: sai da conta e libera o limite do cartão. Não é despesa: as compras já são."""
+    __tablename__ = "pagamentos_fatura"
+    __table_args__ = (CheckConstraint("valor_centavos > 0", name="ck_pagamentos_valor"), SEM_REUSO)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = _dono()
+    cartao_id: Mapped[int] = mapped_column(ForeignKey("cartoes.id", ondelete="CASCADE"), index=True)
+    conta_id: Mapped[Optional[int]] = mapped_column(ForeignKey("contas.id", ondelete="SET NULL"))
+    data: Mapped[date] = mapped_column(Date)
+    valor_centavos: Mapped[int] = mapped_column(BigInteger)
 
 
 class CompraPlanejada(Base):

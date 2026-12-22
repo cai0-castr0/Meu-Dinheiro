@@ -49,6 +49,8 @@ def test_saldos_batem_com_a_historia(gerado):
         receitas = con.execute("SELECT COALESCE(SUM(valor), 0) FROM transacoes WHERE conta_id = ? AND tipo = 'income'", (i,)).fetchone()[0]
         despesas = con.execute("SELECT COALESCE(SUM(valor), 0) FROM transacoes WHERE conta_id = ? AND tipo = 'expense'", (i,)).fetchone()[0]
         aportes = con.execute("SELECT COALESCE(SUM(valor), 0) FROM aportes_meta WHERE conta_id = ?", (i,)).fetchone()[0]
+        pagas = con.execute("SELECT COALESCE(SUM(valor), 0) FROM pagamentos_fatura WHERE conta_id = ?", (i,)).fetchone()[0]
+        assert pagas == pytest.approx(resumo["faturas_pagas"][i])
         esperado = resumo["saldos_iniciais"][i] + receitas - despesas - aportes - resumo["faturas_pagas"][i]
         assert conta["saldo"] == pytest.approx(esperado, abs=0.01)
         assert conta["saldo"] >= 0

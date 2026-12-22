@@ -34,7 +34,71 @@ function CardModal({ initial, onClose, onSave }) {
     </ModalShell>
   );
 }
-function CartoesScreen({ cartoes, transacoes, onSaveCartao, onDeleteCartao }) {
+/* Pagamento da fatura: sai da conta escolhida e libera o limite. O valor começa com tudo o que está
+   utilizado; quem paga só a fatura fechada (ou uma parte) muda o número. */
+function PagamentoModal({ cartao, contas, onClose, onSave }) {
+  const [valor, setValor] = useState(valorParaCampo(cartao.limiteUsado));
+  const [contaId, setContaId] = useState(contas[0] ? String(contas[0].id) : "");
+  const [data, setData] = useState(todayISO());
+  const [error, setError] = useState("");
+  const [enviando, enviar] = useEnvio();
+  const conta = contas.find((c) => String(c.id) === contaId);
+  const pago = parseValor(valor);
+  const submit = () => {
+    if (!conta) { setError("Escolha a conta de onde sai o pagamento."); return; }
+    if (!(pago > 0)) { setError("Informe um valor válido."); return; }
+    if (pago > cartao.limiteUsado + 0.001) { setError("O pagamento não pode ser maior que o valor utilizado (" + formatMoney(cartao.limiteUsado) + ")."); return; }
+    if (!data) { setError("Informe a data do pagamento."); return; }
+    enviar(() => onSave({ valor: pago, contaId: conta.id, data }));
+  };
+  return (
+    <ModalShell title={"Pagar fatura · " + cartao.nome} onClose={onClose}>
+      <Field label="Conta de onde sai o dinheiro">
+        <select autoFocus aria-label="Conta do pagamento" value={contaId} onChange={(e) => setContaId(e.target.value)} className={INPUT_CLS}>
+          {contas.map((c) => <option key={c.id} value={c.id}>{c.nome} ({formatMoney(c.saldo)})</option>)}
+        </select>
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Valor pago"><CampoValor aria-label="Valor pago" valor={valor} onChange={setValor} className={INPUT_CLS + " tabular-nums"} /></Field>
+        <Field label="Data"><CampoData valor={data} onChange={setData} /></Field>
+      </div>
+      <div className="text-xs text-[#F1E9D8]/60 -mt-2 mb-4">Utilizado no cartão: {formatMoney(cartao.limiteUsado)}. O pagamento não conta como despesa nova, porque as compras já foram lançadas.</div>
+      {conta && pago > conta.saldo && <div className="text-xs text-[#E0A75E] mb-3">Essa conta vai ficar com saldo negativo: {formatMoney(conta.saldo - pago)}.</div>}
+      {error && <div className="text-xs text-[#E0847F] mb-3">{error}</div>}
+      <BotoesModal onClose={onClose} onSalvar={submit} enviando={enviando} />
+    </ModalShell>
+  );
+}
+/* Botão de pagar e histórico de pagamentos de um cartão. */
+function PagamentosCartao({ cartao, contas, onPagar, onDesfazer }) {
+  const [aberto, setAberto] = useState(false);
+  const pagamentos = cartao.pagamentos || [];
+  const nomeConta = (id) => (contas.find((c) => c.id === id) || { nome: "conta removida" }).nome;
+  if (cartao.sincronizada && !pagamentos.length) return null; // o limite desse cartão já vem do banco
+  const bloqueio = cartao.limiteUsado <= 0 ? "Nada a pagar neste cartão" : !contas.length ? "Cadastre uma conta para pagar a fatura" : "";
+  return (
+    <div className="mt-4 pt-3 border-t border-[#1E3D36]">
+      <div className="flex items-center justify-between gap-2">
+        {!cartao.sincronizada && <button onClick={onPagar} disabled={!!bloqueio} title={bloqueio || undefined} className="text-xs font-semibold rounded-lg px-2.5 py-1.5 bg-[#D4AF6A]/15 text-[#D4AF6A] disabled:opacity-50">Pagar fatura</button>}
+        {pagamentos.length > 0 && <button onClick={() => setAberto((a) => !a)} aria-expanded={aberto} className="text-xs text-[#F1E9D8]/60 ml-auto">{aberto ? "Ocultar" : "Ver"} pagamentos ({pagamentos.length})</button>}
+      </div>
+      {aberto && pagamentos.length > 0 && (
+        <div className="mt-2 max-h-48 overflow-y-auto divide-y divide-[#1E3D36]/60" role="region" aria-label={"Pagamentos de " + cartao.nome} tabIndex={0}>
+          {pagamentos.slice().reverse().map((p) => (
+            <div key={p.id} className="flex items-center gap-2 py-1 text-xs text-[#F1E9D8]/60">
+              <span className="tabular-nums shrink-0">{formatDate(p.data)}</span>
+              <span className="flex-1 min-w-0 truncate">{nomeConta(p.contaId)}</span>
+              <span className="tabular-nums shrink-0">{formatMoney(p.valor)}</span>
+              <DeleteButton onConfirm={() => onDesfazer(p.id)} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+function CartoesScreen({ cartoes, contas, transacoes, onSaveCartao, onDeleteCartao, onPagarFatura, onDesfazerPagamento }) {
+  const [pagando, setPagando] = useState(null); // cartão com o formulário de pagamento aberto
   const [modal, setModal] = useState(null);
   // até 3 cartões com cor própria; os demais somam em "Outros cartões"
   const seriesCartoes = useMemo(() => {
@@ -93,11 +157,13 @@ function CartoesScreen({ cartoes, transacoes, onSaveCartao, onDeleteCartao }) {
                 <span>Fecha dia {c.fechamento} · Vence dia {c.vencimento}</span>
                 <span className="tabular-nums">{Math.round(pct)}% usado</span>
               </div>
+              <PagamentosCartao cartao={c} contas={contas} onPagar={() => setPagando(c)} onDesfazer={(p) => onDesfazerPagamento(c.id, p)} />
             </div>
           );
         })}
         {cartoes.length === 0 && <div className="text-sm text-[#F1E9D8]/60">Nenhum cartão cadastrado.</div>}
       </div>
+      {pagando && <PagamentoModal cartao={pagando} contas={contas} onClose={() => setPagando(null)} onSave={async (d) => { if (await onPagarFatura(pagando.id, d)) setPagando(null); }} />}
       {modal && <CardModal initial={modal === "new" ? null : modal} onClose={() => setModal(null)} onSave={async (d) => { if (await onSaveCartao(d)) setModal(null); }} />}
     </div>
   );

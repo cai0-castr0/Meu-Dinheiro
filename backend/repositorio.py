@@ -139,6 +139,12 @@ def estado(con):
     cartoes = [dict(r) for r in con.execute(
         "SELECT id, nome, limite_total AS limiteTotal, limite_usado AS limiteUsado, fechamento, vencimento, "
         "externo_id IS NOT NULL AS sincronizada FROM cartoes ORDER BY id")]
+    pagamentos = {}
+    for r in con.execute("SELECT id, cartao_id, conta_id, data, valor FROM pagamentos_fatura ORDER BY data, id"):
+        pagamentos.setdefault(r["cartao_id"], []).append(
+            {"id": r["id"], "data": r["data"], "valor": r["valor"], "contaId": r["conta_id"]})
+    for c in cartoes:
+        c["pagamentos"] = pagamentos.get(c["id"], [])
     categorias = [dict(r) for r in con.execute(
         "SELECT chave AS key, nome AS label, cor AS color, limite_mensal AS limiteMensal "
         "FROM categorias WHERE tipo = 'expense' ORDER BY rowid")]
@@ -217,7 +223,47 @@ def apagar_cartao(con, id_):
     _existe(con, "cartoes", id_)
     if con.execute("SELECT 1 FROM transacoes WHERE cartao_id = ? LIMIT 1", (id_,)).fetchone():
         raise ErroDeNegocio("Esse cartão tem transações. Apague ou mude as transações antes.", 409)
-    con.execute("DELETE FROM cartoes WHERE id = ?", (id_,))
+    con.execute("DELETE FROM cartoes WHERE id = ?", (id_,))  # os pagamentos saem junto (ON DELETE CASCADE)
+
+
+def pagar_fatura(con, cartao_id, dados):
+    """Tira o dinheiro da conta e libera o limite do cartão. Pode ser parcial, nunca maior que o utilizado.
+    Como numa despesa comum, a conta pode ficar negativa (o pagamento já aconteceu no banco)."""
+    valor = _numero(dados, "valor", minimo=0.01)
+    conta_id = _inteiro(dados, "contaId")
+    data = _data(dados, "data", obrigatorio=False) or _hoje()
+    cartao = con.execute("SELECT limite_usado, externo_id FROM cartoes WHERE id = ?", (cartao_id,)).fetchone()
+    if cartao is None:
+        raise ErroDeNegocio("Cartão não encontrado.", 404)
+    if cartao["externo_id"]:
+        raise ErroDeNegocio("Esse cartão vem do banco: o pagamento aparece sozinho na próxima sincronização.")
+    if conta_id is None:
+        raise ErroDeNegocio("Escolha a conta de onde sai o pagamento.")
+    _existe(con, "contas", conta_id)
+    if cartao["limite_usado"] <= 0:
+        raise ErroDeNegocio("Esse cartão não tem fatura em aberto.")
+    if valor > cartao["limite_usado"] + 0.001:
+        raise ErroDeNegocio(f"O pagamento não pode ser maior que o valor utilizado do cartão ({_brl(cartao['limite_usado'])}).")
+    con.execute("UPDATE contas SET saldo = round(saldo - ?, 2) WHERE id = ?", (valor, conta_id))
+    con.execute("UPDATE cartoes SET limite_usado = round(limite_usado - ?, 2) WHERE id = ?", (valor, cartao_id))
+    return con.execute("INSERT INTO pagamentos_fatura (cartao_id, conta_id, data, valor) VALUES (?, ?, ?, ?)",
+                       (cartao_id, conta_id, data, valor)).lastrowid
+
+
+def desfazer_pagamento(con, cartao_id, id_):
+    """Apaga um pagamento lançado errado: o dinheiro volta para a conta e o limite volta a ficar usado."""
+    pagamento = con.execute("SELECT conta_id, valor FROM pagamentos_fatura WHERE id = ? AND cartao_id = ?",
+                            (id_, cartao_id)).fetchone()
+    if pagamento is None:
+        raise ErroDeNegocio("Pagamento não encontrado.", 404)
+    cartao = con.execute("SELECT limite_total, limite_usado FROM cartoes WHERE id = ?", (cartao_id,)).fetchone()
+    usado = round(max(0, cartao["limite_usado"]) + pagamento["valor"], 2)
+    if usado > cartao["limite_total"] + 0.001:
+        raise ErroDeNegocio("Desfazer esse pagamento faria o cartão passar do limite. Apague antes as compras feitas depois dele.", 409)
+    con.execute("UPDATE cartoes SET limite_usado = ? WHERE id = ?", (usado, cartao_id))
+    if pagamento["conta_id"] is not None:
+        con.execute("UPDATE contas SET saldo = round(saldo + ?, 2) WHERE id = ?", (pagamento["valor"], pagamento["conta_id"]))
+    con.execute("DELETE FROM pagamentos_fatura WHERE id = ?", (id_,))
 
 
 # ---------------------------------------------------------------- categorias
@@ -257,19 +303,25 @@ def _aplicar_no_saldo(con, tx, fator):
     usado dessas contas/cartões já vêm prontos do banco na sincronização."""
     if tx.get("externo_id"):
         return
-    if tx["conta_id"] is not None:
-        delta = tx["valor"] if tx["tipo"] == "income" else -tx["valor"]
-        cur = con.execute("UPDATE contas SET saldo = round(saldo + ?, 2) WHERE id = ?", (delta * fator, tx["conta_id"]))
-    else:
-        cur = con.execute("UPDATE cartoes SET limite_usado = round(limite_usado + ?, 2) WHERE id = ?",
-                          (tx["valor"] * fator, tx["cartao_id"]))
+    if tx["cartao_id"] is not None:
+        return _mudar_limite_usado(con, tx["cartao_id"], tx["valor"] * fator, tx["valor"])
+    delta = tx["valor"] if tx["tipo"] == "income" else -tx["valor"]
+    cur = con.execute("UPDATE contas SET saldo = round(saldo + ?, 2) WHERE id = ?", (delta * fator, tx["conta_id"]))
     if cur.rowcount == 0:
         raise ErroDeNegocio("A conta ou o cartão escolhido não existe.")
-    if tx["cartao_id"] is not None and fator > 0:
-        cartao = con.execute("SELECT limite_total, limite_usado FROM cartoes WHERE id = ?", (tx["cartao_id"],)).fetchone()
-        if cartao["limite_usado"] > cartao["limite_total"] + 0.001:
-            disponivel = cartao["limite_total"] - (cartao["limite_usado"] - tx["valor"])
-            raise ErroDeNegocio(f"Limite insuficiente no cartão: disponível {_brl(max(0, disponivel))}.")
+
+
+def _mudar_limite_usado(con, cartao_id, delta, valor):
+    """Soma delta ao limite usado, que nunca fica abaixo de zero: apagar ou diminuir uma compra
+    de fatura já paga não libera limite de novo. valor é o da compra, para a mensagem de erro."""
+    cartao = con.execute("SELECT limite_total, limite_usado FROM cartoes WHERE id = ?", (cartao_id,)).fetchone()
+    if cartao is None:
+        raise ErroDeNegocio("A conta ou o cartão escolhido não existe.")
+    usado = round(max(0, max(0, cartao["limite_usado"]) + delta), 2)
+    if delta > 0 and usado > cartao["limite_total"] + 0.001:
+        disponivel = cartao["limite_total"] - (usado - valor)
+        raise ErroDeNegocio(f"Limite insuficiente no cartão: disponível {_brl(max(0, disponivel))}.")
+    con.execute("UPDATE cartoes SET limite_usado = ? WHERE id = ?", (usado, cartao_id))
 
 
 def criar_transacao(con, dados):
@@ -293,8 +345,12 @@ def atualizar_transacao(con, id_, dados):
         if any(nova[c] != antiga[c] for c in ("data", "tipo", "conta_id", "cartao_id")) or abs(nova["valor"] - antiga["valor"]) > 0.001:
             raise ErroDeNegocio("Transação que veio do banco só pode mudar título e categoria.")
         nova["externo_id"] = antiga["externo_id"]
-    _aplicar_no_saldo(con, antiga, -1)
-    _aplicar_no_saldo(con, nova, +1)
+    if not antiga["externo_id"] and nova["cartao_id"] is not None and nova["cartao_id"] == antiga["cartao_id"]:
+        # mesmo cartão: só a diferença conta. Tirar e pôr de volta erraria se a compra já foi paga (limite usado em zero).
+        _mudar_limite_usado(con, nova["cartao_id"], nova["valor"] - antiga["valor"], nova["valor"])
+    else:
+        _aplicar_no_saldo(con, antiga, -1)
+        _aplicar_no_saldo(con, nova, +1)
     con.execute(
         "UPDATE transacoes SET titulo = :titulo, data = :data, categoria = :categoria, tipo = :tipo, "
         "valor = :valor, conta_id = :conta_id, cartao_id = :cartao_id WHERE id = :id", {**nova, "id": id_})
@@ -467,7 +523,8 @@ def migrar_localstorage(con, dados):
     if not isinstance(dados.get("contas"), list) or not dados["contas"]:
         raise ErroDeNegocio("Não há dados antigos para migrar.")
 
-    for tabela in ("aportes_meta", "transacoes", "metas", "compras_planejadas", "compras_rapidas", "contas", "cartoes"):
+    for tabela in ("pagamentos_fatura", "aportes_meta", "transacoes", "metas", "compras_planejadas", "compras_rapidas",
+                   "contas", "cartoes"):
         con.execute(f"DELETE FROM {tabela}")
 
     for c in dados.get("categorias") or []:

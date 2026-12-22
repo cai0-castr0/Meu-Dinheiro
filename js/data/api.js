@@ -71,6 +71,8 @@ const api = {
 
   salvarCartao: (c) => (c.id ? apiRequest("PUT", "/cartoes/" + c.id, c) : apiRequest("POST", "/cartoes", c)),
   apagarCartao: (id) => apiRequest("DELETE", "/cartoes/" + id),
+  pagarFatura: (id, d) => apiRequest("POST", "/cartoes/" + id + "/pagamentos", d), // d: { valor, contaId, data }
+  desfazerPagamento: (id, pagamentoId) => apiRequest("DELETE", "/cartoes/" + id + "/pagamentos/" + pagamentoId),
 
   atualizarLimite: (chave, limiteMensal) => apiRequest("PUT", "/categorias/" + chave, { limiteMensal }),
 

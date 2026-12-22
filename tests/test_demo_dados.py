@@ -54,7 +54,7 @@ def _node(script, *args):
 def _efeito(t, conta_id):
     efeito = sum((x["valor_centavos"] if x["tipo"] == "income" else -x["valor_centavos"])
                  for x in t["transacoes"] if x["conta_id"] == conta_id and not x["externo_id"])
-    return efeito - sum(a["valor_centavos"] for a in t["aportes_meta"] if a["conta_id"] == conta_id)
+    return efeito - sum(x["valor_centavos"] for x in t["aportes_meta"] + t["pagamentos_fatura"] if x["conta_id"] == conta_id)
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="precisa de Node (roda no CI)")
@@ -65,11 +65,13 @@ def test_datas_deslocadas_continuam_coerentes():
         datas = [x["data"] for x in t["transacoes"]]
         assert max(datas) <= base and max(datas)[:7] == base[:7]
         assert min(datas) >= f"{int(base[:4]) - 2}-{base[5:7]}"  # dois anos para trás
-        assert all(a["data"] <= base for a in t["aportes_meta"])
+        assert all(x["data"] <= base for x in t["aportes_meta"] + t["pagamentos_fatura"])
         for m in t["metas"]:
             assert sum(a["valor_centavos"] for a in t["aportes_meta"] if a["meta_id"] == m["id"]) <= m["valor_alvo_centavos"]
         for c in t["cartoes"]:
-            assert 0 <= c["limite_usado_centavos"] <= c["limite_total_centavos"]
+            compras = sum(x["valor_centavos"] for x in t["transacoes"] if x["cartao_id"] == c["id"])
+            pago = sum(p["valor_centavos"] for p in t["pagamentos_fatura"] if p["cartao_id"] == c["id"])
+            assert 0 <= c["limite_usado_centavos"] == compras - pago <= c["limite_total_centavos"]
         # o que saiu por cair no futuro foi desfeito no saldo: saldo = inicial + efeito do que ficou
         for conta in t["contas"]:
             assert conta["saldo_centavos"] == conta["saldo_inicial_centavos"] + _efeito(t, conta["id"]), (base, conta["nome"])

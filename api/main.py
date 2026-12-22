@@ -202,6 +202,14 @@ def criar_app(config: Config | None = None) -> FastAPI:
     def apagar_cartao(id_: int, u: int = Depends(usuario)):
         return ok(gravar(u, sv.apagar_cartao, id_))
 
+    @app.post("/api/cartoes/{id_}/pagamentos", tags=["cartões"], summary="Paga a fatura: sai da conta e libera o limite")
+    def pagar_fatura(id_: int, d: e.PagamentoEntrada = Body(...), u: int = Depends(usuario)):
+        return {"id": gravar(u, sv.pagar_fatura, id_, d)}
+
+    @app.delete("/api/cartoes/{id_}/pagamentos/{pagamento_id}", tags=["cartões"], summary="Desfaz um pagamento de fatura")
+    def desfazer_pagamento(id_: int, pagamento_id: int, u: int = Depends(usuario)):
+        return ok(gravar(u, sv.desfazer_pagamento, id_, pagamento_id))
+
     @app.put("/api/categorias/{chave}", tags=["categorias"], summary="Muda o limite mensal do orçamento")
     def limite_categoria(chave: str, d: e.LimiteCategoriaEntrada = Body(...), u: int = Depends(usuario)):
         return ok(gravar(u, sv.atualizar_limite_categoria, chave, d))

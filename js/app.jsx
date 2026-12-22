@@ -66,6 +66,8 @@ function App() {
   const handleDeleteConta = (id) => executar(() => api.apagarConta(id), "Conta removida.");
   const handleSaveCartao = (data) => executar(() => api.salvarCartao(data), "Cartão salvo.");
   const handleDeleteCartao = (id) => executar(() => api.apagarCartao(id), "Cartão removido.");
+  const handlePagarFatura = (id, data) => executar(() => api.pagarFatura(id, data), "Pagamento registrado: saiu da conta e o limite foi liberado.");
+  const handleDesfazerPagamento = (id, pagamentoId) => executar(() => api.desfazerPagamento(id, pagamentoId), "Pagamento desfeito.");
   const handleUpdateCategoriaLimite = (key, limite) => executar(() => api.atualizarLimite(key, limite), "Limite atualizado.");
   const handleAddTransacao = (data) => executar(() => api.criarTransacao(data), "Transação adicionada.");
   const handleUpdateTransacao = (oldTx, data) => executar(() => api.atualizarTransacao(oldTx.id, { ...oldTx, ...data }), "Transação atualizada.");
@@ -149,7 +151,7 @@ function App() {
         <div key={activeTab + JSON.stringify(filtroTransacoes || {})} className="tela-anim">
         {activeTab === "overview" && <OverviewScreen contas={contas} cartoes={cartoes} categorias={categorias} transacoes={transacoes} navegar={trocarTela} />}
         {activeTab === "contas" && <ContasScreen contas={contas} transacoes={transacoes} categorias={categorias} sincronizacao={dados.sincronizacao} onSincronizar={handleSincronizar} onSaveConta={handleSaveConta} onDeleteConta={handleDeleteConta} navegar={trocarTela} />}
-        {activeTab === "cartoes" && <CartoesScreen cartoes={cartoes} transacoes={transacoes} onSaveCartao={handleSaveCartao} onDeleteCartao={handleDeleteCartao} />}
+        {activeTab === "cartoes" && <CartoesScreen cartoes={cartoes} contas={contas} transacoes={transacoes} onSaveCartao={handleSaveCartao} onDeleteCartao={handleDeleteCartao} onPagarFatura={handlePagarFatura} onDesfazerPagamento={handleDesfazerPagamento} />}
         {activeTab === "transacoes" && <TransacoesScreen contas={contas} cartoes={cartoes} categorias={categorias} transacoes={transacoes} onAddTransacao={handleAddTransacao} onUpdateTransacao={handleUpdateTransacao} onDeleteTransacao={handleDeleteTransacao} filtroInicial={filtroTransacoes} />}
         {activeTab === "orcamento" && <OrcamentoScreen categorias={categorias} transacoes={transacoes} onUpdateLimite={handleUpdateCategoriaLimite} />}
         {activeTab === "metas" && <MetasScreen metas={metas} contas={contas} categorias={categorias} onSaveMeta={handleSaveMeta} onDeleteMeta={handleDeleteMeta} onDeposit={handleDeposit} />}

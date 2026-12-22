@@ -97,8 +97,8 @@ interessantes, todos hoje cobertos por teste automático:
 | Página rolando para o lado no celular | tabela para leitores de tela sem largura contida | tabela dentro de um `div` `sr-only` |
 | Pastas listadas e servidor caindo com `%00` na URL | o servidor de arquivos padrão listava diretórios e não tratava o byte nulo | lista fechada de caminhos públicos; o resto (inclusive `..%2f`, `%2e%2e`, `%00`) responde 404 |
 
-Um achado continua em aberto: o esquema não tem **pagamento de fatura** do cartão (registrado
-como `xfail` nos testes). Relatório completo em [tests/RELATORIO.md](tests/RELATORIO.md).
+O último achado, a falta de **pagamento de fatura** do cartão, também foi resolvido (veja
+[Pagar a fatura do cartão](#pagar-a-fatura-do-cartão)). Relatório completo em [tests/RELATORIO.md](tests/RELATORIO.md).
 
 ## Uso pessoal (v1)
 
@@ -140,7 +140,7 @@ navegador (React)  --fetch /api/...-->  servidor.py  -->  backend/  -->  dados/m
 
 ```
 servidor.py                 inicia tudo: cria/abre o banco e sobe site + API
-backend/esquema.sql         CREATE TABLE das 11 tabelas, chaves estrangeiras e índices
+backend/esquema.sql         CREATE TABLE das 12 tabelas, chaves estrangeiras e índices
 backend/dados_iniciais.sql  dados de exemplo gravados quando o banco é criado
 backend/banco.py            conexão SQLite, transação atômica, criação e atualização (migração) do banco
 backend/repositorio.py      regras de negócio e consultas SQL de cada tela
@@ -185,6 +185,8 @@ js/app.jsx                  componente App: carrega o estado do servidor e chama
 | GET | `/api/estado` | tudo que o painel mostra |
 | POST / PUT / DELETE | `/api/contas[/id]` | cria, edita, apaga conta (não apaga se tiver transações) |
 | POST / PUT / DELETE | `/api/cartoes[/id]` | idem para cartões |
+| POST | `/api/cartoes/id/pagamentos` | paga a fatura: tira da conta e libera o limite (`valor`, `contaId`, `data`) |
+| DELETE | `/api/cartoes/id/pagamentos/id` | desfaz um pagamento |
 | PUT | `/api/categorias/chave` | muda o limite mensal do orçamento |
 | POST / PUT / DELETE | `/api/transacoes[/id]` | lança, edita, apaga e ajusta saldo/limite |
 | POST / PUT / DELETE | `/api/metas[/id]` | metas financeiras (apagar devolve os aportes às contas) |
@@ -194,6 +196,25 @@ js/app.jsx                  componente App: carrega o estado do servidor e chama
 | POST / PUT / DELETE | `/api/compras-rapidas[/id]` | itens da lista rápida |
 | POST | `/api/compras-rapidas/finalizar` | lança os itens marcados como uma despesa |
 | POST | `/api/sincronizar` | busca os dados nos bancos (Pluggy) e grava sem duplicar |
+
+## Pagar a fatura do cartão
+
+Na tela **Cartões de crédito**, o botão **Pagar fatura** pede a conta, o valor e a data. O dinheiro
+sai da conta e o limite volta a ficar disponível. Em **Ver pagamentos** fica o histórico, e a lixeira
+desfaz um pagamento lançado errado.
+
+- O pagamento não é uma despesa: cada compra já contou no dia em que foi feita. Por isso ele não
+  aparece em Transações nem no Orçamento.
+- O valor começa com tudo o que está utilizado no cartão. O painel não separa a fatura fechada das
+  compras do próximo mês: para pagar só a fechada (ou uma parte), mude o valor.
+- A conta pode ficar negativa, como em qualquer despesa; o formulário avisa antes.
+- O limite utilizado nunca fica negativo. Apagar uma compra de uma fatura já paga não devolve o
+  dinheiro do pagamento: se for o caso, desfaça o pagamento **antes** de apagar a compra.
+- Cartão sincronizado com o banco não tem o botão: o limite dele já vem do banco.
+
+A tabela nova (`pagamentos_fatura`) é criada sozinha quando o servidor sobe, sem mudar nada nas outras.
+**Faça uma cópia de `dados/meu-dinheiro.db` antes**, com o servidor parado. Para voltar atrás basta
+usar a versão anterior do código: ela ignora a tabela.
 
 ## API v2 (FastAPI)
 
@@ -400,6 +421,7 @@ py -m pytest --cov=api --cov=backend --cov=scripts    # com cobertura
 | `test_paridade_demo.py` | roda `paridade-demo.mjs`: a demo do navegador responde igual à API v2 (precisa de Node e sql.js; marcado como lento) |
 | `test_demo_dados.py` | os dados da demo estão em dia com o seed, as datas deslocadas continuam coerentes e o banco abre no sql.js |
 | `test_migracao_v1_v2.py` | script de migração do banco antigo e Alembic subindo e descendo |
+| `test_pagamento_fatura.py` | pagar e desfazer a fatura, compras de fatura já paga, pedidos simultâneos e a migração `0003`, na v1 e na v2 |
 | `test_migracao_0002.py` | migração multiusuário: leva tudo para o usuário local, volta igual, preserva os ids e bate com os modelos |
 | `test_autenticacao.py` | MODO=demo: login, token vencido ou falso, isolamento entre usuários, visitante e limpeza, limites, CORS |
 | `test_sincronizacao.py` | gravação da sincronização com os bancos nas duas versões |

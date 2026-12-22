@@ -66,6 +66,18 @@ class Gerador:
                    else self.escolher(cats) if self.chance(0.9) else self.escolher(["salario", "inexistente", ""]))
             return {"titulo": self.texto(), "valor": self.valor(), "data": self.data(), "categoria": cat, "tipo": tipo, **origem()}
 
+        def pagamento():
+            c = self.escolher(e["cartoes"]) if e["cartoes"] else {"id": 1, "limiteUsado": 1}
+            return ("POST", f"/cartoes/{c['id']}/pagamentos",
+                    {"valor": c["limiteUsado"] if self.chance(0.5) else self.valor(),
+                     "contaId": algum(e["contas"]) if self.chance(0.9) else self.escolher([None, "1", "x"]),
+                     "data": self.data() if self.chance(0.7) else None})
+
+        def desfazer():
+            pagos = [(c["id"], p["id"]) for c in e["cartoes"] for p in c["pagamentos"]]
+            c, p = self.escolher(pagos) if pagos and self.chance(0.9) else (algum(e["cartoes"]), 9999)
+            return ("DELETE", f"/cartoes/{c}/pagamentos/{p}", None)
+
         def meta():
             return {"titulo": self.texto(), "valorAlvo": self.valor(), "valorAtual": self.valor() if self.chance(0.5) else None,
                     "categoria": self.escolher(cats + ["", None, "salario"]), "dataLimite": self.data() if self.chance(0.7) else "",
@@ -90,6 +102,8 @@ class Gerador:
             (1, lambda: ("PUT", f"/cartoes/{algum(e['cartoes'])}", {"nome": self.texto(), "limiteTotal": self.valor(),
                                                                     "limiteUsado": self.valor(), "fechamento": 10, "vencimento": 20})),
             (1, lambda: ("DELETE", f"/cartoes/{algum(e['cartoes'])}", None)),
+            (4, pagamento),
+            (2, desfazer),
             (1, lambda: ("PUT", f"/categorias/{self.escolher(cats + ['salario', 'nao_existe'])}", {"limiteMensal": self.valor()})),
             (2, lambda: ("POST", "/metas", meta())),
             (1, lambda: ("PUT", f"/metas/{algum(e['metas'])}", meta())),

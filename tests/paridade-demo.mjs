@@ -94,6 +94,13 @@ function gerar(estado) {
                                      fechamento: escolher([1, 10, 31, 0, 32, "5", 5.5, null]), vencimento: escolher([1, 20, 31, 0, "x", null]) }]],
     [1, () => ["PUT", "/cartoes/" + algum(estado.cartoes), { nome: textoAleatorio(), limiteTotal: valorAleatorio(), limiteUsado: valorAleatorio(), fechamento: 10, vencimento: 20 }]],
     [1, () => ["DELETE", "/cartoes/" + algum(estado.cartoes)]],
+    [4, () => { const c = estado.cartoes.length ? escolher(estado.cartoes) : { id: 1, limiteUsado: 1 };
+               return ["POST", "/cartoes/" + (chance(0.9) ? c.id : algum(estado.cartoes)) + "/pagamentos",
+                       { valor: chance(0.5) ? c.limiteUsado : valorAleatorio(), contaId: chance(0.9) ? algum(estado.contas) : escolher([null, "1", "x"]),
+                         data: chance(0.7) ? dataAleatoria() : undefined }]; }],
+    [2, () => { const pagos = estado.cartoes.flatMap((c) => c.pagamentos.map((p) => [c.id, p.id]));
+               const [c, p] = pagos.length && chance(0.9) ? escolher(pagos) : [algum(estado.cartoes), escolher([0, 1, 9999, "x", 123456789012345])];
+               return ["DELETE", "/cartoes/" + (chance(0.9) ? c : algum(estado.cartoes)) + "/pagamentos/" + p]; }],
     [1, () => ["PUT", "/categorias/" + escolher([...catsDesp, "salario", "nao_existe"]), { limiteMensal: valorAleatorio() }]],
     [2, () => ["POST", "/metas", meta()]],
     [1, () => ["PUT", "/metas/" + algum(estado.metas), meta()]],

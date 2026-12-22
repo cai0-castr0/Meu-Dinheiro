@@ -150,6 +150,46 @@ await passo("Modo pessoal: apagar meta com aporte devolve o dinheiro à conta", 
   esperar(r.devolvido === 50 && Math.abs(r.antes - r.depois) < 0.001, "meta não devolveu o aporte: " + JSON.stringify(r));
   await ctx.close();
 });
+await passo("Modo pessoal: pagar a fatura tira da conta, libera o limite, e dá para desfazer", async () => {
+  const ctx = await navegador.newContext();
+  const { pagina, erros } = await prepararPagina(ctx);
+  await pagina.goto("http://localhost:8099/");
+  await pagina.locator(".titulo-anim").first().waitFor({ timeout: 15000 });
+  const ids = await pagina.evaluate(async () => {
+    const conta = await api.salvarConta({ nome: "Conta da fatura", saldo: 100 });
+    const cartao = await api.salvarCartao({ nome: "Cartão da fatura", limiteTotal: 1000, limiteUsado: 0, fechamento: 5, vencimento: 12 });
+    await api.criarTransacao({ titulo: "Compra da fatura", data: todayISO(), categoria: "lazer", tipo: "expense", valor: 250, origemTipo: "cartao", origemId: cartao.id });
+    return { conta: conta.id, cartao: cartao.id };
+  });
+  const ler = async () => { const e = await pagina.evaluate(() => api.estado());
+    return { saldo: e.contas.find((c) => c.id === ids.conta).saldo, cartao: e.cartoes.find((c) => c.id === ids.cartao), transacoes: e.transacoes.length }; };
+  await pagina.reload();
+  await pagina.locator("nav button", { hasText: "Cartões de crédito" }).click();
+  const antes = await ler();
+  const quadro = pagina.locator("div.rounded-2xl.p-5", { hasText: "Fecha dia" }).filter({ hasText: "Cartão da fatura" });
+  await quadro.getByRole("button", { name: "Pagar fatura" }).click();
+  const modal = pagina.getByRole("dialog");
+  await modal.getByLabel("Conta do pagamento").selectOption(String(ids.conta));
+  esperar((await modal.getByLabel("Valor pago").inputValue()) === "250,00", "o valor não começou com o total utilizado");
+  await modal.getByText("vai ficar com saldo negativo").waitFor({ timeout: 2000 });
+  if (process.env.FOTOS) { await pagina.waitForTimeout(400); await pagina.screenshot({ path: path.join(process.env.FOTOS, "pagar-fatura.png") }); }
+  await modal.getByRole("button", { name: "Salvar" }).dblclick();
+  await pagina.getByText("Pagamento registrado").waitFor({ timeout: 5000 });
+  let agora = await ler();
+  esperar(agora.saldo === -150 && agora.cartao.limiteUsado === 0 && agora.cartao.pagamentos.length === 1, "pagamento errado: " + JSON.stringify(agora));
+  esperar(agora.transacoes === antes.transacoes, "o pagamento virou uma transação");
+  esperar(await quadro.getByRole("button", { name: "Pagar fatura" }).isDisabled(), "dá para pagar uma fatura zerada");
+  await quadro.getByRole("button", { name: "Ver pagamentos (1)" }).click();
+  const lista = quadro.getByRole("region");
+  await lista.getByText("Conta da fatura").waitFor({ timeout: 2000 });
+  await lista.getByRole("button", { name: "Excluir" }).click();
+  await lista.getByRole("button", { name: "Confirmar" }).click();
+  await pagina.getByText("Pagamento desfeito.").waitFor({ timeout: 5000 });
+  agora = await ler();
+  esperar(agora.saldo === 100 && agora.cartao.limiteUsado === 250 && agora.cartao.pagamentos.length === 0, "desfazer errado: " + JSON.stringify(agora));
+  esperar(erros.length === 0, "erros no console: " + erros.join(" | "));
+  await ctx.close();
+});
 servidor.kill();
 await passo("Modo pessoal: servidor desligado mostra a tela de ajuda", async () => {
   const estatico = await subir(PYTHON, ["-m", "http.server", "8097", "--bind", "127.0.0.1"], "Serving");
@@ -307,7 +347,7 @@ await passo("Demo: o banco é um SQLite de verdade no navegador (esquema da API 
   await novaTransacao(pagina, "Gravada no SQLite", "12,34");
   const info = await pagina.evaluate(() => ({
     antigo: localStorage.getItem("meuDinheiroDemo_v2"),
-    cabecalho: atob((localStorage.getItem("meuDinheiroDemo_v3") || "").slice(0, 20)).slice(0, 15),
+    cabecalho: atob((localStorage.getItem("meuDinheiroDemo_v4") || "").slice(0, 20)).slice(0, 15),
     colunas: Object.keys(Demo.tabelas().transacoes[0]),
   }));
   esperar(info.antigo === null, "a chave antiga da demo continuou no localStorage");
@@ -367,6 +407,10 @@ if (existsSync(AXE)) await passo("Acessibilidade (axe, WCAG 2.1 AA): as 8 telas 
       await pagina.mouse.move(0, 0);
       await pagina.waitForTimeout(400);
       v.push(...await violacoesAxe(pagina, `${tela} (${nome})`));
+      const pagamentos = pagina.getByRole("button", { name: /Ver pagamentos/ }); // histórico aberto na tela de Cartões
+      if (await pagamentos.count()) { await pagamentos.first().click(); await pagina.waitForTimeout(200); v.push(...await violacoesAxe(pagina, `${tela} (${nome}, pagamentos)`));
+        await pagina.getByRole("button", { name: "Pagar fatura" }).first().click(); await pagina.waitForTimeout(300); v.push(...await violacoesAxe(pagina, `${tela} (${nome}, pagar fatura)`));
+        await pagina.keyboard.press("Escape"); }
       const legenda = pagina.locator("div.text-xs:has(> span.w-9)"); // legenda dos gráficos: com o mouse em cima, as outras se apagam
       if (await legenda.count()) {
         await legenda.first().hover();

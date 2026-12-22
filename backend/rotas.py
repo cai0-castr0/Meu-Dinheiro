@@ -44,6 +44,8 @@ ROTAS = [
     ("POST", r"/api/cartoes", lambda con, corpo: {"id": repo.salvar_cartao(con, corpo)}),
     ("PUT", rf"/api/cartoes/{N}", lambda con, corpo, i: {"id": repo.salvar_cartao(con, corpo, int(i))}),
     ("DELETE", rf"/api/cartoes/{N}", lambda con, corpo, i: repo.apagar_cartao(con, int(i))),
+    ("POST", rf"/api/cartoes/{N}/pagamentos", lambda con, corpo, i: {"id": repo.pagar_fatura(con, int(i), corpo)}),
+    ("DELETE", rf"/api/cartoes/{N}/pagamentos/{N}", lambda con, corpo, i, p: repo.desfazer_pagamento(con, int(i), int(p))),
 
     ("PUT", r"/api/categorias/([a-z0-9_]+)", lambda con, corpo, chave: repo.atualizar_limite_categoria(con, chave, corpo)),
 

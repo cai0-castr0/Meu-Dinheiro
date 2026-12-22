@@ -1,7 +1,21 @@
 # Relatório de testes
 
+- [Pagamento de fatura, 22/12/2026](#pagamento-de-fatura-22122026): o que mudou depois da rodada completa.
 - [Rodada completa de 22/12/2026](#rodada-completa-de-22122026): tudo o que vale para o projeto inteiro (Fases 0 a 8), antes do merge na `main`.
 - [Teste de estresse de 21/12/2026](#teste-de-estresse-de-21122026): a rodada anterior, só da v1 e da demo.
+
+# Pagamento de fatura, 22/12/2026
+
+Branch `pagamento-fatura`. Resolve os 2 `xfail` do limite negativo (v1 e v2); restam 3, das regras que só a v2 tem.
+
+- `test_pagamento_fatura.py`: pagar, desfazer, recusas, compras de fatura já paga (apagar, editar, mudar de cartão),
+  16 pagamentos simultâneos e a migração, na v1, na v2 com SQLite e na v2 com PostgreSQL.
+- Paridade demo × API v2 com as rotas novas no sorteio: 12.000 pedidos em 3 sementes, 0 diferenças. A paridade v1 × v2 também sorteia pagamentos.
+- Navegador: pagar e desfazer pela tela, com clique duplo em Salvar, e axe com o formulário e o histórico abertos.
+- Migração em banco sintético: criado pelo código da `main` (99845be), aberto pelo código novo, de volta ao antigo e de novo ao novo. Saldos, limites e o pagamento continuaram certos.
+
+Limitação conhecida: apagar uma compra já paga e **depois** desfazer o pagamento deixa o limite utilizado com o valor
+do pagamento, sem a compra. A ordem certa é desfazer o pagamento primeiro (está no README).
 
 # Rodada completa de 22/12/2026
 

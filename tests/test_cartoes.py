@@ -51,14 +51,12 @@ def test_cartao_com_transacoes_nao_pode_ser_apagado(api_vazia):
     assert api.pedir("DELETE", f"/cartoes/{cartao}")[0] == 409
 
 
-@pytest.mark.xfail(reason="achado da Fase 1: não existe pagamento de fatura; apagar compra de fatura já "
-                          "'zerada' à mão deixa o limite usado negativo (Fase 4, regras de negócio)")
 def test_apagar_compra_antiga_nao_deixa_limite_negativo(api_vazia):
     api = api_vazia
     cartao = api.novo_cartao(limite=1000)
     _, r = api.lancar(200, "cartao", cartao, data="2026-10-01")
-    # a pessoa pagou a fatura e, sem rota de pagamento, zerou o limite usado editando o cartão
+    # fatura zerada à mão, editando o cartão (era o único jeito antes do pagamento de fatura)
     api.ok("PUT", f"/cartoes/{cartao}", {"nome": "Cartão teste", "limiteTotal": 1000, "limiteUsado": 0,
                                          "fechamento": 5, "vencimento": 12})
     api.ok("DELETE", f"/transacoes/{r['id']}")
-    assert api.cartao(cartao)["limiteUsado"] >= 0
+    assert api.cartao(cartao)["limiteUsado"] == 0
