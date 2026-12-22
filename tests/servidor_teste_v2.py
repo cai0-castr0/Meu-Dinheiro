@@ -2,6 +2,7 @@
 
     py tests/servidor_teste_v2.py 8099            # MODO=local (uso pessoal)
     py tests/servidor_teste_v2.py 8096 --demo     # MODO=demo (login e visitante), segredo só de teste
+    py tests/servidor_teste_v2.py 8095 --url=postgresql+psycopg://...   # um banco de teste já criado (vazio)
 """
 import secrets
 import shutil
@@ -21,7 +22,8 @@ from api.main import criar_app, inicializar_banco  # noqa: E402
 
 pasta = Path(tempfile.mkdtemp(prefix="meu-dinheiro-e2e-v2-"))
 demo = "--demo" in sys.argv
-config = Config(url_banco=f"sqlite:///{pasta / 'v2.db'}", modo="demo" if demo else "local",
+url = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--url=")), f"sqlite:///{pasta / 'v2.db'}")
+config = Config(url_banco=url, modo="demo" if demo else "local",
                 jwt_segredo=secrets.token_urlsafe(48) if demo else "")
 inicializar_banco(config)
 argumentos = [a for a in sys.argv[1:] if not a.startswith("--")]
