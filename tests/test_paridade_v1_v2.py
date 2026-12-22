@@ -145,13 +145,13 @@ def test_pedidos_aleatorios_dao_o_mesmo_resultado(semente, pasta_banco, cliente_
     for i in range(500):
         estado = v1.estado()
         metodo, caminho, corpo = g.pedido(estado)
+        titulo = (corpo or {}).get("titulo")
+        if caminho == "/compras-rapidas/finalizar" and isinstance(titulo, str) and not titulo.strip():
+            corpo["titulo"] = ""  # só espaços é a diferença de propósito descrita no topo
         s1, r1 = v1.pedir(metodo, caminho, corpo)
         s2, r2 = v2.pedir(metodo, caminho, corpo)
         contexto = f"pedido {i}: {metodo} {caminho} {corpo!r}"
         ordem_diferente = (s1, s2) == (404, 400)
-        if caminho == "/compras-rapidas/finalizar" and isinstance(corpo.get("titulo"), str) and not corpo["titulo"].strip():
-            if (s1, s2) == (400, 200):
-                return  # diferença de propósito (veja acima): daqui em diante os estados divergem
         assert s1 == s2 or ordem_diferente, f"{contexto}\n  v1 {s1} {r1}\n  v2 {s2} {r2}"
         if s1 == 200:
             aceitos += 1
