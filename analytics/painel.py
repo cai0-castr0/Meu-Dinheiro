@@ -47,7 +47,7 @@ def reais(v: float) -> str:
 
 def eixo_reais(titulo: str | None = None) -> alt.Axis:
     return alt.Axis(title=titulo, format=",.0f", labelExpr="'R$ ' + replace(datum.label, ',', '.')", grid=True,
-                    gridColor="#e6e6e6", domain=False, ticks=False)
+                    domain=False, ticks=False)  # a cor da grade é a do tema do Streamlit (claro ou escuro)
 
 
 def main():
