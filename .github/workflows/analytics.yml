@@ -23,6 +23,7 @@ jobs:
       contents: write
     env:
       PREFECT_SERVER_ANALYTICS_ENABLED: "false"
+      PREFECT_SERVER_EPHEMERAL_STARTUP_TIMEOUT_SECONDS: "180"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

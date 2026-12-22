@@ -19,10 +19,14 @@ HOJE = date(2026, 12, 21)
 @pytest.fixture(scope="module", autouse=True)
 def prefect_isolado(tmp_path_factory):
     """Prefect com pasta própria e sem telemetria (nunca usa o ~/.prefect de quem roda os testes)."""
-    antes = {k: os.environ.get(k) for k in ("PREFECT_HOME", "PREFECT_API_URL", "PREFECT_SERVER_ANALYTICS_ENABLED")}
+    chaves = ("PREFECT_HOME", "PREFECT_API_URL", "PREFECT_SERVER_ANALYTICS_ENABLED", "PREFECT_SERVER_EPHEMERAL_STARTUP_TIMEOUT_SECONDS")
+    antes = {k: os.environ.get(k) for k in chaves}
     os.environ["PREFECT_HOME"] = str(tmp_path_factory.mktemp("prefect"))
     os.environ.pop("PREFECT_API_URL", None)
     os.environ["PREFECT_SERVER_ANALYTICS_ENABLED"] = "false"
+    # O servidor temporário do Prefect tem 20 s para subir. Com a máquina ocupada (suíte inteira, CI) ele
+    # passava disso e o teste falhava com "Timed out while attempting to connect to ephemeral Prefect API server".
+    os.environ["PREFECT_SERVER_EPHEMERAL_STARTUP_TIMEOUT_SECONDS"] = "180"
     yield
     for k, v in antes.items():
         if v is None:
