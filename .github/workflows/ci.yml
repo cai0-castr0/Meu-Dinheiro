@@ -61,6 +61,10 @@ jobs:
         env:
           MD_TESTE_POSTGRES: postgresql+psycopg://postgres:teste@127.0.0.1:5432/postgres
         run: python -m pytest -q -m "not lento" --deselect tests/test_analytics.py::test_painel_streamlit
+      - name: Estresse curto por HTTP (v1, v2 no SQLite e no PostgreSQL)
+        env:
+          MD_TESTE_POSTGRES: postgresql+psycopg://postgres:teste@127.0.0.1:5432/postgres
+        run: python tests/estresse_http.py --clientes 20 --pedidos 40
       - uses: actions/upload-artifact@v4
         with:
           name: cobertura
@@ -116,6 +120,13 @@ jobs:
           API: v2
         run: npm run e2e
 
+      - name: Demo com os CDNs de verdade, no mesmo subcaminho do GitHub Pages
+        run: |
+          mkdir -p /tmp/site && ln -s "$PWD" /tmp/site/Meu-Dinheiro
+          python -m http.server 8098 --bind 127.0.0.1 --directory /tmp/site >/dev/null 2>&1 &
+          sleep 2
+          node tests/fumaca-demo.mjs "http://127.0.0.1:8098/Meu-Dinheiro/?demo=1"
+
   docker:
     runs-on: ubuntu-latest
     env:
@@ -157,6 +168,18 @@ jobs:
         run: docker compose -f analytics/docker-compose.yml logs
       - if: always()
         run: docker compose -f analytics/docker-compose.yml down -v
+
+  pages:  # depois do merge: a demo publicada é mesmo esta versão e abre sem erros
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node tests/fumaca-demo.mjs https://cai0-castr0.github.io/Meu-Dinheiro/ .
 
   selo:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
